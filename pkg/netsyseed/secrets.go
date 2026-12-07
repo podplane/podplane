@@ -30,16 +30,19 @@ const (
 	operatorSPCKey            = "/registry/secrets-store.csi.x-k8s.io/secretproviderclasses/platform-podplane-operator/platform-podplane-operator"
 	providerCAConfigMapPrefix = "/registry/configmaps/platform-secrets-store-csi-provider-"
 	providerCAConfigMapName   = "/podplane-secrets-provider-ca-"
+	providerDaemonSetPrefix   = "/registry/daemonsets/platform-secrets-store-csi-provider-"
+	providerCAVolumePrefix    = "provider-ca-"
 )
 
 // interpolateSecretsProviders replaces the captured cluster's Secrets provider
 // settings in records that pods read only at startup: the Vault/OpenBao CSI
-// provider CA ConfigMaps, the operator config, and the operator's workload CA
-// SecretProviderClass. Flux renders the same resources later, but by then the
-// pods have already started: the CSI provider caches its TLS config per
-// SecretProviderClass, CSI volumes are mounted once, and the operator never
-// reloads its config. Seeds may omit the CA ConfigMaps and the
-// SecretProviderClass; they are created when missing.
+// provider CA ConfigMaps and the DaemonSet volumes that mount them, the
+// operator config (including its cluster ID, OIDC issuer, and SPIFFE trust
+// domain), and the operator's workload CA SecretProviderClass. Flux
+// renders the same resources later, but by then the pods have already
+// started: the CSI provider caches its TLS config per SecretProviderClass, CSI
+// volumes are mounted once, and the operator never reloads its config. Seeds
+// omit the CA ConfigMaps and the SecretProviderClass, so they are created.
 func interpolateSecretsProviders(records []*datafile.Record, cfg *clusterconfig.ClusterConfig) ([]*datafile.Record, error) {
 	missing, err := missingSecretsProviderRecords(records, cfg)
 	if err != nil {
@@ -51,11 +54,16 @@ func interpolateSecretsProviders(records []*datafile.Record, cfg *clusterconfig.
 		switch key := string(record.Key); {
 		case key == operatorConfigKey:
 			err = rewriteRecord(record, func(obj map[string]any) error {
-				return setOperatorSecrets(obj, secrets)
+				return setOperatorConfig(obj, cfg)
 			})
 		case key == operatorSPCKey:
 			err = rewriteRecord(record, func(obj map[string]any) error {
 				return setWorkloadCASecretProviderClass(obj, cfg.Cluster.ID, secrets)
+			})
+		case strings.HasPrefix(key, providerDaemonSetPrefix) && strings.HasSuffix(key, "-csi-provider"):
+			kind, _, _ := strings.Cut(strings.TrimPrefix(key, providerDaemonSetPrefix), "/")
+			err = rewriteRecord(record, func(obj map[string]any) error {
+				return setProviderCAVolumes(obj, kind, secrets)
 			})
 		case strings.HasPrefix(key, providerCAConfigMapPrefix) && strings.Contains(key, providerCAConfigMapName):
 			ca, ok := providerCACert(key, secrets)
@@ -153,16 +161,76 @@ func providerCACert(key string, secrets clusterconfig.Secrets) (string, bool) {
 	return provider.CACert, true
 }
 
-// setOperatorSecrets replaces the providers in the operator ConfigMap's
-// config.json, keeping its other settings.
-func setOperatorSecrets(configMap map[string]any, secrets clusterconfig.Secrets) error {
+// setProviderCAVolumes replaces the CA volumes of a Vault or OpenBao CSI
+// provider DaemonSet of kind with one per provider of that kind that has a CA
+// certificate, mounted into every container as the provider charts do.
+func setProviderCAVolumes(daemonSet map[string]any, kind string, secrets clusterconfig.Secrets) error {
+	podSpec := ensureMap(ensureMap(ensureMap(daemonSet, "spec"), "template"), "spec")
+	containers, ok := podSpec["containers"].([]any)
+	if !ok {
+		return fmt.Errorf("DaemonSet has no containers")
+	}
+	var volumes, mounts []any
+	for _, name := range slices.Sorted(maps.Keys(secrets.Providers)) {
+		if provider := secrets.Providers[name]; provider.Kind != kind || provider.CACert == "" {
+			continue
+		}
+		volume := providerCAVolumePrefix + name
+		volumes = append(volumes, map[string]any{
+			"name":      volume,
+			"configMap": map[string]any{"name": "podplane-secrets-provider-ca-" + name, "defaultMode": 420},
+		})
+		mounts = append(mounts, map[string]any{"name": volume, "mountPath": "/var/run/podplane/secrets-providers/" + name, "readOnly": true})
+	}
+	replaceProviderCAItems(podSpec, "volumes", volumes)
+	for _, item := range containers {
+		container, ok := item.(map[string]any)
+		if !ok {
+			return fmt.Errorf("DaemonSet has a malformed container")
+		}
+		replaceProviderCAItems(container, "volumeMounts", mounts)
+	}
+	return nil
+}
+
+// replaceProviderCAItems replaces the CA volumes or mounts in the list at key
+// with items, keeping the others in order.
+func replaceProviderCAItems(obj map[string]any, key string, items []any) {
+	existing, _ := obj[key].([]any)
+	kept := slices.DeleteFunc(slices.Clone(existing), func(item any) bool {
+		named, _ := item.(map[string]any)
+		return strings.HasPrefix(stringValue(named["name"]), providerCAVolumePrefix)
+	})
+	if all := slices.Concat(kept, items); len(all) > 0 {
+		obj[key] = all
+	} else {
+		delete(obj, key)
+	}
+}
+
+// setOperatorConfig replaces the cluster identity and Secrets providers in the
+// operator ConfigMap's config.json with those the podplane-operator chart
+// renders for cfg, keeping its other settings.
+func setOperatorConfig(configMap map[string]any, cfg *clusterconfig.ClusterConfig) error {
 	data := ensureMap(configMap, "data")
 	var config map[string]any
 	if err := json.Unmarshal([]byte(stringValue(data["config.json"])), &config); err != nil {
 		return fmt.Errorf("decode operator config: %w", err)
 	}
+	oidc := map[string]any{
+		"client_id":      cfg.ResolvedClientID(),
+		"username_claim": cfg.ResolvedUsernameClaim(),
+		"groups_claim":   cfg.ResolvedGroupsClaim(),
+	}
+	setIfNotEmpty(oidc, "issuer_url", cfg.Cluster.OIDC.IssuerURL)
+	config["cluster"] = map[string]any{
+		"id":     cfg.Cluster.ID,
+		"oidc":   oidc,
+		"spiffe": map[string]any{"trust_domain": cfg.Cluster.SPIFFE.TrustDomain},
+	}
 	// The chart snake-cases the provider values, which yields the cluster
 	// config's JSON field names.
+	secrets := cfg.Cluster.Secrets
 	operatorSecrets := ensureMap(config, "secrets")
 	operatorSecrets["default_provider"] = secrets.DefaultProvider
 	operatorSecrets["providers"] = secrets.Providers

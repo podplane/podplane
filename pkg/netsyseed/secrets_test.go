@@ -31,11 +31,13 @@ func TestInterpolateSecretsProvidersReplacesCapturedSettings(t *testing.T) {
 		{Key: []byte(openbaoCAKey + "now-vault"), Value: []byte(captured)},
 		{Key: []byte(vaultCAKey + "now-vault"), Value: []byte(captured)},
 		{Key: []byte(agentKey), Value: []byte(captured)},
-		{Key: []byte(operatorConfigKey), Value: []byte(`{"kind":"ConfigMap","data":{"config.json":"{\"cluster\":{\"id\":\"captured\"},\"secrets\":{\"key_rotation\":\"6h\",\"default_provider\":\"removed\",\"providers\":{\"removed\":{\"kind\":\"openbao\",\"ca_cert\":\"captured-ca\"}}}}"}}`)},
+		{Key: []byte(operatorConfigKey), Value: []byte(`{"kind":"ConfigMap","data":{"config.json":"{\"cluster\":{\"id\":\"default\",\"oidc\":{\"client_id\":\"default\",\"groups_claim\":\"groups\",\"issuer_url\":\"https://oidc.localhost:52440/oidc\",\"username_claim\":\"email\"},\"spiffe\":{\"trust_domain\":\"default.k8s.localhost\"}},\"rbac\":{\"namespace_group_bindings\":true},\"secrets\":{\"key_rotation\":\"6h\",\"default_provider\":\"removed\",\"providers\":{\"removed\":{\"kind\":\"openbao\",\"ca_cert\":\"captured-ca\"}}}}"}}`)},
 		{Key: []byte(operatorSPCKey), Value: []byte(capturedOperatorSPC)},
 	}
 	cfg := &clusterconfig.ClusterConfig{Cluster: clusterconfig.Cluster{
-		ID: "dev",
+		ID:     "dev",
+		OIDC:   clusterconfig.OIDC{IssuerURL: "https://oidc.example.com", ClientID: "dev-client"},
+		SPIFFE: clusterconfig.SPIFFE{TrustDomain: "dev.example.com"},
 		Secrets: clusterconfig.Secrets{DefaultProvider: "local-fakevault", Providers: map[string]clusterconfig.SecretsProvider{
 			"local-fakevault": {Kind: "openbao", Address: "https://10.0.2.15:19443/vault/dev", MountPath: "secret", CACert: "cluster-ca"},
 			"now-vault":       {Kind: "vault", Address: "https://vault.example.com", CACert: "vault-ca", OperatorRole: "operator"},
@@ -63,7 +65,13 @@ func TestInterpolateSecretsProvidersReplacesCapturedSettings(t *testing.T) {
 					"now-vault":       map[string]any{"kind": "vault", "address": "https://vault.example.com", "ca_cert": "vault-ca", "operator_role": "operator"},
 				},
 			})
-			assertJSON(t, "operator cluster", config["cluster"], map[string]any{"id": "captured"})
+			// Unset claims take the chart's defaults, not the captured cluster's.
+			assertJSON(t, "operator cluster", config["cluster"], map[string]any{
+				"id":     "dev",
+				"oidc":   map[string]any{"client_id": "dev-client", "groups_claim": "groups", "issuer_url": "https://oidc.example.com", "username_claim": "sub"},
+				"spiffe": map[string]any{"trust_domain": "dev.example.com"},
+			})
+			assertJSON(t, "operator rbac", config["rbac"], map[string]any{"namespace_group_bindings": true})
 		case operatorSPCKey:
 			assertJSON(t, "operator SecretProviderClass parameters", obj["spec"].(map[string]any)["parameters"], map[string]any{
 				"baoAddress":       "https://10.0.2.15:19443/vault/dev",
@@ -143,6 +151,42 @@ func TestInterpolateSecretsProvidersCreatesMissingRecords(t *testing.T) {
 	if spec["provider"] != "openbao" || spec["parameters"].(map[string]any)["baoAddress"] != "https://10.0.2.15:19443/vault/dev" {
 		t.Fatalf("SecretProviderClass spec = %v", spec)
 	}
+}
+
+// TestInterpolateSecretsProvidersRebuildsProviderCAVolumes checks the CSI
+// provider DaemonSet mounts exactly the target cluster's CA ConfigMaps for its
+// provider kind in every container, whatever the seed captured.
+func TestInterpolateSecretsProvidersRebuildsProviderCAVolumes(t *testing.T) {
+	const key = "/registry/daemonsets/platform-secrets-store-csi-provider-openbao/platform-secrets-store-csi-provider-openbao-csi-provider"
+	captured := `{"kind":"DaemonSet","spec":{"template":{"spec":{` +
+		`"containers":[{"name":"provider","volumeMounts":[{"name":"providervol"},{"name":"provider-ca-captured"}]},{"name":"agent"}],` +
+		`"volumes":[{"name":"provider-ca-captured"},{"name":"providervol"}]}}}}`
+	cfg := &clusterconfig.ClusterConfig{Cluster: clusterconfig.Cluster{
+		ID: "dev",
+		Secrets: clusterconfig.Secrets{DefaultProvider: "b-bao", Providers: map[string]clusterconfig.SecretsProvider{
+			"b-bao":      {Kind: "openbao", Address: "https://bao.example.com", CACert: "b-ca"},
+			"a-bao":      {Kind: "openbao", Address: "https://bao2.example.com", CACert: "a-ca"},
+			"no-ca":      {Kind: "openbao", Address: "https://bao3.example.com"},
+			"team-vault": {Kind: "vault", Address: "https://vault.example.com", CACert: "vault-ca"},
+		}},
+	}}
+
+	got, err := interpolateSecretsProviders([]*datafile.Record{{Key: []byte(key), Value: []byte(captured)}}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	podSpec := decodeTestObject(t, got[0])["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+	mount := func(name string) map[string]any {
+		return map[string]any{"name": "provider-ca-" + name, "mountPath": "/var/run/podplane/secrets-providers/" + name, "readOnly": true}
+	}
+	volume := func(name string) map[string]any {
+		return map[string]any{"name": "provider-ca-" + name, "configMap": map[string]any{"name": "podplane-secrets-provider-ca-" + name, "defaultMode": 420}}
+	}
+	assertJSON(t, "volumes", podSpec["volumes"], []any{map[string]any{"name": "providervol"}, volume("a-bao"), volume("b-bao")})
+	assertJSON(t, "containers", podSpec["containers"], []any{
+		map[string]any{"name": "provider", "volumeMounts": []any{map[string]any{"name": "providervol"}, mount("a-bao"), mount("b-bao")}},
+		map[string]any{"name": "agent", "volumeMounts": []any{mount("a-bao"), mount("b-bao")}},
+	})
 }
 
 // TestSetWorkloadCASecretProviderClass checks the captured OpenBao spec is

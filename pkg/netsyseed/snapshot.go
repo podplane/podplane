@@ -23,6 +23,7 @@ import (
 
 const (
 	podplaneComponentsGitKey         = "/registry/source.toolkit.fluxcd.io/gitrepositories/platform-components/podplane-components"
+	helmReleasePrefix                = "/registry/helm.toolkit.fluxcd.io/helmreleases/"
 	platformComponentsHelmReleaseKey = "/registry/helm.toolkit.fluxcd.io/helmreleases/platform-components/platform-components"
 	apiServiceKey                    = "/registry/services/specs/default/kubernetes"
 	coreDNSServiceKey                = "/registry/services/specs/platform-coredns/platform-coredns"
@@ -125,6 +126,9 @@ func Prepare(opts SnapshotOptions) (*PreparedSeed, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := interpolateZotConfig(records, componentValues); err != nil {
+		return nil, err
+	}
 	records, err = interpolateSecretsProviders(records, cluster)
 	if err != nil {
 		return nil, err
@@ -140,6 +144,12 @@ func Prepare(opts SnapshotOptions) (*PreparedSeed, error) {
 		if err := rewriteSeedImages(records, componentValues, cluster.Cluster.RegistryMirrorHostname(), cluster.Cluster.RegistryMirrorPrefix()); err != nil {
 			return nil, err
 		}
+	}
+	if err := interpolateComponentHelmReleases(records, componentValues); err != nil {
+		return nil, err
+	}
+	if err := interpolateCoreDNSStaticRecords(records, componentValues); err != nil {
+		return nil, err
 	}
 	// Filtering and appending records must leave a fresh bootstrap history with
 	// contiguous revisions starting at 1, not the captured cluster's revisions.
@@ -579,67 +589,6 @@ func interpolatePlatformComponents(records []*datafile.Record, values map[string
 	return nil, fmt.Errorf("podplane seed file does not contain the platform-components HelmRelease at %s", platformComponentsHelmReleaseKey)
 }
 
-// rewriteSeedImages prefixes JSON image fields with the configured registry
-// mirror host and path prefix. Seedgen is responsible for normalizing image
-// references before Podplane receives the seed.
-func rewriteSeedImages(records []*datafile.Record, componentValues map[string]any, mirrorHostname, mirrorPrefix string) error {
-	mirrorBaseURL := strings.TrimSuffix(mirrorHostname, "/")
-	if mirrorBaseURL == "" {
-		return nil
-	}
-	mirrorPrefix = strings.Trim(strings.TrimSpace(mirrorPrefix), "/")
-	if mirrorPrefix != "" {
-		mirrorBaseURL += "/" + mirrorPrefix
-	}
-	rewriteImageFields(componentValues, mirrorBaseURL)
-	for i := range records {
-		var obj any
-		if err := json.Unmarshal(records[i].Value, &obj); err != nil {
-			continue
-		}
-		if !rewriteImageFields(obj, mirrorBaseURL) {
-			continue
-		}
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(obj); err != nil {
-			return fmt.Errorf("encode image-rewritten seed record %s: %w", records[i].Key, err)
-		}
-		records[i].Value = bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-	}
-	return nil
-}
-
-// rewriteImageFields recursively prefixes string fields named image with the
-// configured mirror base url.
-func rewriteImageFields(value any, mirrorBaseURL string) bool {
-	var changed bool
-	switch v := value.(type) {
-	case map[string]any:
-		for key, child := range v {
-			if key == "image" {
-				image, ok := child.(string)
-				if ok && image != "" && !strings.HasPrefix(image, mirrorBaseURL+"/") {
-					v[key] = mirrorBaseURL + "/" + image
-					changed = true
-				}
-				continue
-			}
-			if rewriteImageFields(child, mirrorBaseURL) {
-				changed = true
-			}
-		}
-	case []any:
-		for _, child := range v {
-			if rewriteImageFields(child, mirrorBaseURL) {
-				changed = true
-			}
-		}
-	}
-	return changed
-}
-
 // interpolateComponentsSource updates the bootstrap GitRepository used by Flux
 // to source the platform-components chart and child component HelmReleases.
 func interpolateComponentsSource(records []*datafile.Record, source *clusterconfig.ComponentsSource) error {
@@ -699,6 +648,22 @@ func interpolateComponentsSource(records []*datafile.Record, source *clusterconf
 		return nil
 	}
 	return fmt.Errorf("podplane seed file does not contain the podplane-components GitRepository at %s", podplaneComponentsGitKey)
+}
+
+// lookupMap returns the object at path below obj, or nil when a field along
+// it is missing or not an object.
+func lookupMap(obj map[string]any, path ...string) map[string]any {
+	for _, key := range path {
+		obj, _ = obj[key].(map[string]any)
+	}
+	return obj
+}
+
+// componentChartValues returns the values platform-components passes to the
+// named component's chart from componentValues, the platform-components
+// values, or nil when it passes none.
+func componentChartValues(componentValues map[string]any, name string) map[string]any {
+	return lookupMap(componentValues, "platform", "components", "values", name)
 }
 
 // ensureMap returns the existing map value for key or creates and stores a new
