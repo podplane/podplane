@@ -103,7 +103,7 @@ variable "kubernetes_api_port" {
 variable "kubernetes_cluster_cidr" {
   description = "Pod CIDRs for control-plane services. Existing VMs are reconfigured, but Podplane does not migrate existing Pods, node CIDR allocations, CNI state, routes, or other networking state."
   type = list(string)
-  default = []
+  default = ["100.64.0.0/10", "fd64::/48"]
 }
 
 variable "kubernetes_node_cidr_mask_size_ipv4" {

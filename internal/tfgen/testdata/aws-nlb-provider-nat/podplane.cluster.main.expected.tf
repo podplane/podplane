@@ -77,21 +77,27 @@ data "podplane_userdata" "nst_arm64_us_east_1a" {
 
 resource "terraform_data" "deployment_modes" {
   input = {
-    nat = var.nat_mode
-    exposure = "nlb"
+    nat_mode = var.nat_mode
+    tunnel = false
+    ip_mode = var.ip_mode
   }
 
   lifecycle {
     ignore_changes = [input]
 
     postcondition {
-      condition = self.input.nat == var.nat_mode
+      condition = self.input.nat_mode == var.nat_mode
       error_message = "Changing NAT mode (provider <-> nstance) in place is not supported. Destroy the cluster, then recreate it with the desired mode."
     }
 
     postcondition {
-      condition = self.input.exposure == "nlb"
+      condition = self.input.tunnel == false
       error_message = "Changing exposure mode (NLB <-> tunnel) in place is not supported. Destroy the cluster, then recreate it with the desired mode."
+    }
+
+    postcondition {
+      condition = self.input.ip_mode == var.ip_mode
+      error_message = "Changing IP stack (ipv4-only, dual-stack, ipv6-only) in place is not supported. Destroy the cluster, then recreate it with the desired IP stack."
     }
   }
 }
@@ -202,7 +208,8 @@ module "network_123456789012_us_east_1" {
   enable_ssm = var.enable_ssm
   vpc_id = var.vpc_id
   vpc_cidr_ipv4 = var.vpc_cidr_ipv4
-  ipv6_enabled = var.enable_ipv6
+  ipv6_enabled = local.ipv6_enabled
+  ipv4_enabled = local.ipv4_enabled
   nat_mode = var.nat_mode
   fixed_public_ipv4_count = var.fixed_public_ipv4_count
   subnets = local.subnets
@@ -286,8 +293,8 @@ resource "podplane_netsy_seed_s3" "cluster" {
             config = {
               shards = {
                 "us-east-1a" = {
-                  registration_addr = format("%s:8992", module.shard_us_east_1a.server_ips[0])
-                  operator_addr = format("%s:8993", module.shard_us_east_1a.server_ips[0])
+                  registration_addr = format("%s:8992", (strcontains(module.shard_us_east_1a.server_ips[0], ":") ? format("[%s]", module.shard_us_east_1a.server_ips[0]) : module.shard_us_east_1a.server_ips[0]))
+                  operator_addr = format("%s:8993", (strcontains(module.shard_us_east_1a.server_ips[0], ":") ? format("[%s]", module.shard_us_east_1a.server_ips[0]) : module.shard_us_east_1a.server_ips[0]))
                 }
               }
             }

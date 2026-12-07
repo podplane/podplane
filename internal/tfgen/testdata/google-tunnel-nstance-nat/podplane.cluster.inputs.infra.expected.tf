@@ -12,10 +12,20 @@ variable "vpc_cidr_ipv4" {
   default = "172.18.0.0/16"
 }
 
-variable "enable_ipv6" {
-  description = "IPv6 state; changing it updates cloud networking."
-  type = bool
-  default = true
+variable "ip_mode" {
+  description = "IP stack: ipv4-only, dual-stack, or ipv6-only. Changing it requires destroying and recreating the cluster."
+  type = string
+  default = "dual-stack"
+
+  validation {
+    condition = contains(["ipv4-only", "dual-stack", "ipv6-only"], var.ip_mode)
+    error_message = "ip_mode must be ipv4-only, dual-stack, or ipv6-only."
+  }
+}
+
+locals {
+  ipv4_enabled = var.ip_mode != "ipv6-only"
+  ipv6_enabled = var.ip_mode != "ipv4-only"
 }
 
 variable "enable_iap" {
@@ -39,16 +49,16 @@ variable "fixed_public_ipv4_count" {
 locals {
   subnets = {
     "control-plane" = {
-      "us-central1-a" = [{ ipv4_cidr = "172.18.1.0/24", nat_subnet = "public" }]
+      "us-central1-a" = [{ ipv4_cidr = "172.18.1.0/24", ipv6_netnum = 2, nat_subnet = "public" }]
     }
     "ingress" = {
-      "us-central1-a" = [{ ipv4_cidr = "172.18.2.0/24", nat_subnet = "public" }]
+      "us-central1-a" = [{ ipv4_cidr = "172.18.2.0/24", ipv6_netnum = 3, nat_subnet = "public" }]
     }
     "nstance" = {
-      "us-central1-a" = [{ ipv4_cidr = "172.18.20.0/28", public = true }]
+      "us-central1-a" = [{ ipv4_cidr = "172.18.20.0/28", ipv6_netnum = 1, public = true }]
     }
     "public" = {
-      "us-central1-a" = [{ ipv4_cidr = "172.18.10.0/28", public = true, nat_gateway = true }]
+      "us-central1-a" = [{ ipv4_cidr = "172.18.10.0/28", ipv6_netnum = 0, public = true, nat_gateway = true }]
     }
   }
   load_balancers = {}

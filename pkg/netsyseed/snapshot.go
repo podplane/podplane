@@ -28,6 +28,7 @@ const (
 	coreDNSServiceKey                = "/registry/services/specs/platform-coredns/platform-coredns"
 	serviceCIDRKey                   = "/registry/servicecidrs/kubernetes"
 	coreDNSHelmReleaseKey            = "/registry/helm.toolkit.fluxcd.io/helmreleases/platform-coredns/coredns"
+	ciliumHelmReleaseKey             = "/registry/helm.toolkit.fluxcd.io/helmreleases/platform-cilium/cilium"
 )
 
 // SnapshotOptions supplies a seed, cluster config, and ordered values overrides for snapshot rendering.
@@ -107,8 +108,8 @@ func Prepare(opts SnapshotOptions) (*PreparedSeed, error) {
 			return nil, err
 		}
 	}
-	if len(cluster.Cluster.Kubernetes.ServiceCIDR) > 0 {
-		network, err := clusterconfig.ServiceNetworkFromCIDRs(cluster.Cluster.Kubernetes.ServiceCIDR)
+	if cluster.Cluster.IPMode != "" || len(cluster.Cluster.Kubernetes.ServiceCIDR) > 0 {
+		network, err := clusterconfig.ServiceNetworkFromCIDRs(cluster.Cluster.ServiceCIDRs())
 		if err != nil {
 			return nil, err
 		}
@@ -203,7 +204,7 @@ func interpolateKubernetes(records []*datafile.Record, network clusterconfig.Ser
 	for _, record := range out {
 		key := string(record.Key)
 		owned := key == serviceCIDRKey || strings.HasPrefix(key, "/registry/services/specs/") ||
-			key == coreDNSHelmReleaseKey
+			key == coreDNSHelmReleaseKey || key == ciliumHelmReleaseKey
 		if !owned {
 			continue
 		}
@@ -258,6 +259,10 @@ func interpolateKubernetes(records []*datafile.Record, network clusterconfig.Ser
 				desiredAllocations[strings.TrimPrefix(key, "/registry/services/specs/")] = allocations
 				changed = true
 			}
+		case key == ciliumHelmReleaseKey:
+			values := ensureMap(ensureMap(obj, "spec"), "values")
+			setCiliumNetwork(ensureMap(values, "cilium"), network)
+			changed = true
 		case key == coreDNSHelmReleaseKey:
 			spec, err := mapField(obj, "spec", key)
 			if err != nil {
@@ -337,11 +342,15 @@ func interpolateKubernetes(records []*datafile.Record, network clusterconfig.Ser
 
 // remapSeededServiceIPs maps seeded service addresses to the same offsets in network.
 func remapSeededServiceIPs(spec map[string]any, network clusterconfig.ServiceNetwork, key string) ([]netip.Addr, error) {
+	if spec["clusterIP"] == "None" || spec["type"] == "ExternalName" {
+		return nil, nil
+	}
 	values, ok := spec["clusterIPs"].([]any)
 	if !ok {
 		return nil, fmt.Errorf("record at %s has malformed spec.clusterIPs", key)
 	}
-	var out []netip.Addr
+	offsets := map[bool]int{}
+	firstOffset := 0
 	for _, value := range values {
 		ip, err := netip.ParseAddr(stringValue(value))
 		if err != nil {
@@ -359,20 +368,30 @@ func remapSeededServiceIPs(spec map[string]any, network clusterconfig.ServiceNet
 		for candidate := defaultPrefix.Addr(); candidate != ip; candidate = candidate.Next() {
 			offset++
 		}
-		for _, cidr := range network.CIDRs {
-			prefix := netip.MustParsePrefix(cidr)
-			if prefix.Addr().Is4() != ip.Is4() {
+		if len(offsets) == 0 {
+			firstOffset = offset
+		}
+		offsets[ip.Is4()] = offset
+	}
+	var out []netip.Addr
+	for _, cidr := range network.CIDRs {
+		prefix := netip.MustParsePrefix(cidr)
+		offset, found := offsets[prefix.Addr().Is4()]
+		if !found {
+			if len(network.CIDRs) != 1 || len(offsets) == 0 {
 				continue
 			}
-			mapped := prefix.Addr()
-			for range offset {
-				mapped = mapped.Next()
-			}
-			if !prefix.Contains(mapped) {
-				return nil, fmt.Errorf("seeded Service %s offset +%d does not fit service CIDR %s", key, offset, cidr)
-			}
-			out = append(out, mapped)
+			// A single-stack cluster must also convert Services seeded in the other family.
+			offset = firstOffset
 		}
+		mapped := prefix.Addr()
+		for range offset {
+			mapped = mapped.Next()
+		}
+		if !prefix.Contains(mapped) {
+			return nil, fmt.Errorf("seeded Service %s offset +%d does not fit service CIDR %s", key, offset, cidr)
+		}
+		out = append(out, mapped)
 	}
 	return out, nil
 }
@@ -425,6 +444,7 @@ func applyNetworkValues(values map[string]any, network clusterconfig.ServiceNetw
 	if err != nil {
 		return err
 	}
+	setCiliumNetwork(ensureMap(ensureMap(componentValues, "cilium"), "cilium"), network)
 	coredns, err := mapField(componentValues, "coredns", "platform.components.values")
 	if err != nil {
 		return err
@@ -439,6 +459,21 @@ func applyNetworkValues(values map[string]any, network clusterconfig.ServiceNetw
 	}
 	setServiceIPs(service, network.CoreDNS, serviceFamilyPolicy(network.CoreDNS))
 	return nil
+}
+
+// setCiliumNetwork matches Cilium's address families and tunnel transport to the cluster.
+func setCiliumNetwork(values map[string]any, network clusterconfig.ServiceNetwork) {
+	ipv4, ipv6 := false, false
+	for _, ip := range network.API {
+		ipv4, ipv6 = ipv4 || ip.Is4(), ipv6 || ip.Is6()
+	}
+	ensureMap(values, "ipv4")["enabled"] = ipv4
+	ensureMap(values, "ipv6")["enabled"] = ipv6
+	if !ipv4 {
+		values["underlayProtocol"] = "ipv6"
+	} else {
+		values["underlayProtocol"] = "ipv4"
+	}
 }
 
 // serviceFamilyPolicy returns the Kubernetes family policy appropriate for ips.

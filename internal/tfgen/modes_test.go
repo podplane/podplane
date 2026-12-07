@@ -64,7 +64,7 @@ func TestGenerateClusterModeLifecycle(t *testing.T) {
 								}
 								for _, b := range parsed.Body().Blocks() {
 									labels := b.Labels()
-									if (b.Type() == "variable" && len(labels) == 1 && labels[0] == "nat_mode") || (b.Type() == "resource" && len(labels) == 2 && labels[0] == "terraform_data" && labels[1] == "deployment_modes") {
+									if (b.Type() == "variable" && len(labels) == 1 && (labels[0] == "nat_mode" || labels[0] == "ip_mode")) || (b.Type() == "resource" && len(labels) == 2 && labels[0] == "terraform_data" && labels[1] == "deployment_modes") {
 										fixture.Body().AppendBlock(b)
 									}
 								}
@@ -97,6 +97,7 @@ func TestGenerateClusterModeLifecycle(t *testing.T) {
 							otherNAT = "nstance"
 						}
 						run("Changing NAT mode", "apply", "-auto-approve", "-no-color", "-var=nat_mode="+otherNAT)
+						run("Changing IP stack", "apply", "-auto-approve", "-no-color", "-var=ip_mode=ipv6-only")
 						write(otherNAT, exposure, 3)
 						run("Changing NAT mode", "apply", "-auto-approve", "-no-color")
 						otherExposure := "nlb"

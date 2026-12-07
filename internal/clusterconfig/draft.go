@@ -26,7 +26,6 @@ func NewDraftConfig(providerKind string) (*ClusterConfig, error) {
 		}
 	case "aws":
 		provider.Region = "us-east-1"
-		provider.VPC.V6CIDR = "auto"
 		zone = "us-east-1a"
 		pool = Pool{Arch: "arm64", InstanceType: "t4g.medium", Size: 1}
 		cfg.Cluster.Secrets = Secrets{
@@ -43,9 +42,9 @@ func NewDraftConfig(providerKind string) (*ClusterConfig, error) {
 	}
 	provider.Zones = map[string][]Subnet{
 		zone: {
-			{V4CIDR: "172.18.10.0/28", V6CIDR: provider.VPC.V6CIDR, Services: []string{"nat", "nlb"}, Public: true},
-			{V4CIDR: "172.18.20.0/28", V6CIDR: provider.VPC.V6CIDR, Services: []string{"nstance"}},
-			{V4CIDR: "172.18.1.0/26", V6CIDR: provider.VPC.V6CIDR, Pool: "control-plane"},
+			{V4CIDR: "172.18.10.0/28", Services: []string{"nat", "nlb"}, Public: true},
+			{V4CIDR: "172.18.20.0/28", Services: []string{"nstance"}},
+			{V4CIDR: "172.18.1.0/26", Pool: "control-plane"},
 		},
 	}
 	cfg.Cluster.Providers = []Provider{provider}

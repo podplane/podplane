@@ -33,7 +33,7 @@ const validClusterConfigJSON = `{
       "kind": "aws",
       "region": "us-east-1",
       "account": "123456789012",
-      "vpc": { "v4cidr": "172.18.0.0/16", "v6cidr": "auto" },
+      "vpc": { "v4cidr": "172.18.0.0/16" },
       "zones": {
         "us-east-1a": [
           { "v4cidr": "172.18.10.0/28", "services": ["nat", "nlb"], "public": true },

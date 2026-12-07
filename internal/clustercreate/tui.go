@@ -176,7 +176,7 @@ func newConfigForm(providerKind, seedVersion string) (configForm, error) {
 		{label: "Kubernetes API hostname", validate: validateDomain, visible: func(m configForm) bool { return m.domain == "" }},
 		{label: "Cluster seed", value: seeds.Agentic, choices: []string{seeds.Agentic, seeds.Platform, seeds.Minimal, seeds.None}},
 		{label: "Configure networking options?", value: "no", choices: []string{"yes", "no"}},
-		{label: "IP mode", value: "Dual-stack", choices: []string{"Dual-stack"}, visible: func(m configForm) bool { return m.showNetworking }},
+		{label: "IP mode", value: dualStackChoice, choices: []string{dualStackChoice, ipv4OnlyChoice, ipv6OnlyChoice}, visible: func(m configForm) bool { return m.showNetworking }},
 		{label: "NAT", value: "Cloud-provider NAT", choices: []string{"Cloud-provider NAT", "Nstance NAT"}, visible: func(m configForm) bool { return m.showNetworking }},
 		{label: "VPC IPv4 CIDR", value: provider.VPC.V4CIDR, validate: validateVPCCIDR, visible: func(m configForm) bool { return m.showNetworking }},
 		zoneField,
@@ -294,7 +294,7 @@ func (m configForm) View() string {
 		input += "\n\nChanging tunnel mode later requires recreating the cluster."
 	}
 	if m.fields[m.index].label == "IP mode" {
-		input += "\n\nApplies to cloud workload networking and Kubernetes pods/services. IPv6-only is not available yet."
+		input += "\n\nApplies to cloud workload networking and Kubernetes pods/services."
 	}
 	return ansi.Wrap(fmt.Sprintf("\n%s %s\n\n%s\n%s%s\n\n%s\n", title, progress, label, input, errText, help), max(1, width-1), "")
 }
@@ -570,7 +570,7 @@ func (m configForm) config() (*clusterconfig.ClusterConfig, error) {
 	}
 	cfg.Cluster.SPIFFE.TrustDomain = cfg.Cluster.Kubernetes.APIHostname
 	cfg.Cluster.Providers[0] = provider
-	configureNetworking(cfg, values["NAT"])
+	configureNetworking(cfg, ipModeForChoice(values["IP mode"]), values["NAT"])
 	return cfg, nil
 }
 

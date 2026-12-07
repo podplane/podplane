@@ -33,7 +33,7 @@ func addAWSDNS(doc *hclDocument, cfg *clusterconfig.ClusterConfig, networkName s
 	doc.AddBlock(zone)
 
 	addRoute53Aliases(doc, "managed_ipv4", "A", "local.managed_dns_records", networkName)
-	addRoute53Aliases(doc, "managed_ipv6", "AAAA", "var.enable_ipv6 ? local.managed_dns_records : {}", networkName)
+	addRoute53Aliases(doc, "managed_ipv6", "AAAA", "local.ipv6_enabled ? local.managed_dns_records : {}", networkName)
 }
 
 // addRoute53Aliases adds one iterated Route53 alias resource.

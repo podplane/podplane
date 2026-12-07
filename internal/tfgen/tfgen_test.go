@@ -106,7 +106,7 @@ func sampleClusterConfig() *clusterconfig.ClusterConfig {
 			Kind:    "aws",
 			Region:  "us-east-1",
 			Account: "123456789012",
-			VPC:     clusterconfig.VPC{V4CIDR: "172.18.0.0/16", V6CIDR: "auto"},
+			VPC:     clusterconfig.VPC{V4CIDR: "172.18.0.0/16"},
 			Zones: map[string][]clusterconfig.Subnet{
 				"us-east-1a": {
 					{V4CIDR: "172.18.10.0/28", Services: []string{"nat", "nlb"}, Public: true},
@@ -217,6 +217,60 @@ func TestGenerateClusterScenarios(t *testing.T) {
 						t.Errorf("profile %q unexpectedly enables platform lifecycle in %s", profile, name)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestClusterIPMode checks that workload networking and Kubernetes defaults agree.
+func TestClusterIPMode(t *testing.T) {
+	for _, mode := range []string{"ipv4-only", "dual-stack", "ipv6-only"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := sampleClusterConfig()
+			cfg.Cluster.IPMode = mode
+			cfg.Cluster.Kubernetes.ClusterCIDR = nil
+			cfg.Cluster.Kubernetes.ServiceCIDR = nil
+			files, err := GenerateCluster(filepath.Join(t.TempDir(), "cluster.jsonc"), cfg, testClusterOptions(cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pods := []cty.Value{cty.StringVal("100.64.0.0/10"), cty.StringVal("fd64::/48")}
+			services := []cty.Value{cty.StringVal("198.18.0.0/15"), cty.StringVal("fdc6::/108")}
+			switch mode {
+			case "ipv4-only":
+				pods, services = pods[:1], services[:1]
+			case "ipv6-only":
+				pods, services = pods[1:], services[1:]
+			}
+			want := map[string]cty.Value{
+				"ip_mode":                 cty.StringVal(mode),
+				"vpc_cidr_ipv4":           cty.StringVal(cfg.Cluster.Providers[0].VPC.V4CIDR),
+				"kubernetes_cluster_cidr": cty.TupleVal(pods),
+				"kubernetes_service_cidr": cty.TupleVal(services),
+			}
+			for _, file := range files {
+				if file.Type != FileTypeTerraform {
+					continue
+				}
+				parsed, diags := hclsyntax.ParseConfig([]byte(file.Content), file.Name, hcl.InitialPos)
+				if diags.HasErrors() {
+					t.Fatal(diags)
+				}
+				for _, block := range parsed.Body.(*hclsyntax.Body).Blocks {
+					if block.Type != "variable" {
+						continue
+					}
+					if expected, ok := want[block.Labels[0]]; ok {
+						got, diags := block.Body.Attributes["default"].Expr.Value(nil)
+						if diags.HasErrors() || !got.RawEquals(expected) {
+							t.Fatalf("%s = %v (%v), want %v", block.Labels[0], got, diags, expected)
+						}
+						delete(want, block.Labels[0])
+					}
+				}
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing inputs: %v", want)
 			}
 		})
 	}
@@ -447,7 +501,6 @@ func TestGenerateAWSClusterTerraform(t *testing.T) {
 	// sentinels. Existing-VPC generation must clear the managed CIDR.
 	cfg.Cluster.Providers[0].VPC.ID = "vpc-0123456789abcdef0"
 	cfg.Cluster.Providers[0].VPC.V4CIDR = ""
-	cfg.Cluster.Providers[0].VPC.V6CIDR = ""
 	existingFiles, err := GenerateCluster(filepath.Join(t.TempDir(), "podplane.cluster.jsonc"), cfg, testClusterOptions(cfg))
 	if err != nil {
 		t.Fatalf("GenerateCluster for existing VPC returned error: %v", err)
@@ -492,12 +545,12 @@ func TestLoadBalancersValuePreservesTargetPorts(t *testing.T) {
 func TestSubnetsValueAssignsUniqueIPv6Netnums(t *testing.T) {
 	provider := clusterconfig.Provider{Zones: map[string][]clusterconfig.Subnet{
 		"us-east-1a": {
-			{V4CIDR: "172.18.10.0/28", V6CIDR: "auto", Services: []string{"nat"}, Public: true},
-			{V4CIDR: "172.18.20.0/28", V6CIDR: "auto", Services: []string{"nstance"}},
-			{V4CIDR: "172.18.1.0/24", V6CIDR: "auto", Pool: "control-plane"},
+			{V4CIDR: "172.18.10.0/28", Services: []string{"nat"}, Public: true},
+			{V4CIDR: "172.18.20.0/28", Services: []string{"nstance"}},
+			{V4CIDR: "172.18.1.0/24", Pool: "control-plane"},
 		},
 		"us-east-1b": {
-			{V4CIDR: "172.18.2.0/24", V6CIDR: "auto", Pool: "control-plane"},
+			{V4CIDR: "172.18.2.0/24", Pool: "control-plane"},
 		},
 	}}
 

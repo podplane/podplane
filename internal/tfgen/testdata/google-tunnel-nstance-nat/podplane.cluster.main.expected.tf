@@ -73,21 +73,27 @@ data "podplane_userdata" "nst_amd64_us_central1_a" {
 
 resource "terraform_data" "deployment_modes" {
   input = {
-    nat = var.nat_mode
-    exposure = "tunnel"
+    nat_mode = var.nat_mode
+    tunnel = true
+    ip_mode = var.ip_mode
   }
 
   lifecycle {
     ignore_changes = [input]
 
     postcondition {
-      condition = self.input.nat == var.nat_mode
+      condition = self.input.nat_mode == var.nat_mode
       error_message = "Changing NAT mode (provider <-> nstance) in place is not supported. Destroy the cluster, then recreate it with the desired mode."
     }
 
     postcondition {
-      condition = self.input.exposure == "tunnel"
+      condition = self.input.tunnel == true
       error_message = "Changing exposure mode (NLB <-> tunnel) in place is not supported. Destroy the cluster, then recreate it with the desired mode."
+    }
+
+    postcondition {
+      condition = self.input.ip_mode == var.ip_mode
+      error_message = "Changing IP stack (ipv4-only, dual-stack, ipv6-only) in place is not supported. Destroy the cluster, then recreate it with the desired IP stack."
     }
   }
 }
@@ -221,6 +227,9 @@ locals {
       userdata = { source = "inline", encoding = "base64", content = base64encode(data.podplane_userdata.nat_amd64.content) }
       files = { "mutable.env" = { kind = "env", template = {
         NAT_IPV4_SOURCE_CIDRS = "172.18.1.0/24,172.18.2.0/24"
+        NAT64_ENABLED = tostring(var.ip_mode == "ipv6-only")
+        NAT64_PREFIX = "64:ff9b::/96"
+        NAT64_SOURCE_IPV6_CIDRS = join(",", compact([for subnet in data.google_compute_subnetwork.nat_sources : subnet.internal_ipv6_prefix]))
       } } }
       args = {
         SourceImage = "projects/debian-cloud/global/images/family/debian-13"
@@ -249,12 +258,23 @@ module "network__us_central1" {
   cluster = module.cluster
   vpc_id = var.vpc_id
   vpc_cidr_ipv4 = var.vpc_cidr_ipv4
-  ipv6_enabled = var.enable_ipv6
+  ipv6_enabled = local.ipv6_enabled
+  ipv4_enabled = local.ipv4_enabled
   nat_mode = var.nat_mode
   fixed_public_ipv4_count = var.fixed_public_ipv4_count
   project_id = local.provider_project
   region = local.provider_region
   subnets = local.subnets
+}
+
+data "google_compute_subnetwork" "nat_sources" {
+  for_each = {
+    "control-plane/us-central1-a/0" = module.network__us_central1.subnet_names["control-plane/us-central1-a/0"]
+    "ingress/us-central1-a/0" = module.network__us_central1.subnet_names["ingress/us-central1-a/0"]
+  }
+  name = basename(each.value)
+  project = local.provider_project
+  region = local.provider_region
 }
 
 module "shard_us_central1_a" {
@@ -291,6 +311,9 @@ module "shard_us_central1_a" {
         machine_type = var.pool_instance_types["nat"]
         vars = {
           NAT_IPV4_SOURCE_CIDRS = "172.18.1.0/24,172.18.2.0/24"
+          NAT64_ENABLED = tostring(var.ip_mode == "ipv6-only")
+          NAT64_PREFIX = "64:ff9b::/96"
+          NAT64_SOURCE_IPV6_CIDRS = join(",", compact([for subnet in data.google_compute_subnetwork.nat_sources : subnet.internal_ipv6_prefix]))
         }
       }
     }
@@ -399,8 +422,8 @@ resource "podplane_netsy_seed_gcs" "cluster" {
             config = {
               shards = {
                 "us-central1-a" = {
-                  registration_addr = format("%s:8992", module.shard_us_central1_a.server_ips[0])
-                  operator_addr = format("%s:8993", module.shard_us_central1_a.server_ips[0])
+                  registration_addr = format("%s:8992", (strcontains(module.shard_us_central1_a.server_ips[0], ":") ? format("[%s]", module.shard_us_central1_a.server_ips[0]) : module.shard_us_central1_a.server_ips[0]))
+                  operator_addr = format("%s:8993", (strcontains(module.shard_us_central1_a.server_ips[0], ":") ? format("[%s]", module.shard_us_central1_a.server_ips[0]) : module.shard_us_central1_a.server_ips[0]))
                 }
               }
             }

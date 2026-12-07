@@ -341,6 +341,81 @@ platform:
 	}
 }
 
+// TestWriteSnapshotIPv6Only checks that IPv4 seed Services and Cilium agree with an IPv6 cluster.
+func TestWriteSnapshotIPv6Only(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := clusterconfig.NewDraftConfig("aws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Cluster.IPMode = "ipv6-only"
+	cfg.Cluster.Kubernetes.ClusterCIDR = nil
+	cfg.Cluster.Kubernetes.ServiceCIDR = nil
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath, seedPath := filepath.Join(dir, "cluster.jsonc"), filepath.Join(dir, "seed.netsy")
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	records := []*datafile.Record{
+		{Revision: 1, Key: []byte("_netsy"), Value: []byte(`{}`)},
+		{Revision: 2, Key: []byte(platformComponentsHelmReleaseKey), Value: []byte(`{"apiVersion":"helm.toolkit.fluxcd.io/v2","kind":"HelmRelease","metadata":{"name":"platform-components"},"spec":{"values":{}}}`)},
+		{Revision: 3, Key: []byte(serviceCIDRKey), Value: []byte(`{"kind":"ServiceCIDR","spec":{"cidrs":["198.18.0.0/15","fdc6::/108"]}}`)},
+		{Revision: 4, Key: []byte(apiServiceKey), Value: []byte(`{"kind":"Service","spec":{"clusterIPs":["198.18.0.1","fdc6::1"]}}`)},
+		{Revision: 5, Key: []byte(coreDNSServiceKey), Value: []byte(`{"kind":"Service","spec":{"clusterIPs":["198.19.255.254","fdc6::ffff"]}}`)},
+		{Revision: 6, Key: []byte("/registry/services/specs/example/app"), Value: []byte(`{"kind":"Service","spec":{"clusterIPs":["198.18.1.17"],"ipFamilyPolicy":"SingleStack"}}`)},
+		{Revision: 7, Key: []byte("/registry/ipaddresses/198.18.1.17"), Value: []byte(`{"kind":"IPAddress","metadata":{"name":"198.18.1.17","labels":{"ipaddress.kubernetes.io/ip-family":"IPv4"}},"spec":{"parentRef":{"namespace":"example","name":"app"}}}`)},
+		{Revision: 8, Key: []byte(ciliumHelmReleaseKey), Value: []byte(`{"kind":"HelmRelease","spec":{"values":{"cilium":{"ipv4":{"enabled":true},"ipv6":{"enabled":true}}}}}`)},
+		{Revision: 9, Key: []byte(coreDNSHelmReleaseKey), Value: []byte(`{"kind":"HelmRelease","spec":{"values":{"coredns":{}}}}`)},
+	}
+	var seed, output bytes.Buffer
+	if err := datafile.WriteSnapshot(&seed, records, cfg.Cluster.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seedPath, seed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSnapshot(&output, SnapshotOptions{ClusterConfigPath: configPath, SeedPath: seedPath}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := datafile.ReadSnapshot(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIPs := map[string]string{apiServiceKey: "fdc6::1", coreDNSServiceKey: "fdc6::ffff", "/registry/services/specs/example/app": "fdc6::111"}
+	checkedCilium := 0
+	for _, record := range got {
+		key := string(record.Key)
+		obj := decodeTestObject(t, record)
+		if want, ok := wantIPs[key]; ok {
+			spec := obj["spec"].(map[string]any)
+			if spec["clusterIP"] != want || spec["ipFamilyPolicy"] != "SingleStack" || len(spec["clusterIPs"].([]any)) != 1 || spec["ipFamilies"].([]any)[0] != "IPv6" {
+				t.Fatalf("%s: unexpected Service %v", key, spec)
+			}
+			delete(wantIPs, key)
+		}
+		if strings.HasPrefix(key, "/registry/ipaddresses/198.") {
+			t.Fatalf("stale IPv4 allocation: %s", key)
+		}
+		if key == ciliumHelmReleaseKey || key == platformComponentsHelmReleaseKey {
+			values := obj["spec"].(map[string]any)["values"].(map[string]any)
+			if key == platformComponentsHelmReleaseKey {
+				values = componentValues(values, "cilium")
+			}
+			cilium := values["cilium"].(map[string]any)
+			if cilium["ipv4"].(map[string]any)["enabled"] != false || cilium["ipv6"].(map[string]any)["enabled"] != true || cilium["underlayProtocol"] != "ipv6" {
+				t.Fatalf("Cilium is not IPv6-only: %v", cilium)
+			}
+			checkedCilium++
+		}
+	}
+	if len(wantIPs) != 0 || checkedCilium != 2 {
+		t.Fatalf("missing Services %v or Cilium configuration (%d)", wantIPs, checkedCilium)
+	}
+}
+
 // TestWriteSnapshotNodeCertificates checks local and tunnel delivery and prevents
 // captured seed configuration or overrides from re-enabling ingress issuance.
 func TestWriteSnapshotNodeCertificates(t *testing.T) {

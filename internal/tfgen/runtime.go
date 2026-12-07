@@ -125,26 +125,31 @@ func natValue(nat *clusterconfig.NAT, zone, networkName string) hclObject {
 	return object(fields...)
 }
 
-// addNATSubnetLookups resolves node CIDRs for existing subnets without allowing the whole VPC.
+// addNATSubnetLookups resolves actual workload CIDRs, including cloud-assigned IPv6 ranges.
 func addNATSubnetLookups(doc *hclDocument, provider clusterconfig.Provider) {
-	ids := []string{}
-	for _, subnets := range provider.Zones {
-		for _, subnet := range subnets {
-			if subnet.Pool != "" && subnet.ID != "" {
-				ids = append(ids, subnet.ID)
+	network := "module." + safeName("network", provider.Account, provider.Region)
+	output := "subnet_ids"
+	if provider.Kind == "google" {
+		output = "subnet_names"
+	}
+	ids := []hclObjectField{}
+	for _, zone := range sortedKeys(provider.Zones) {
+		indices := map[string]int{}
+		for _, subnet := range provider.Zones[zone] {
+			role := subnet.ResolvedRole()
+			key := fmt.Sprintf("%s/%s/%d", role, zone, indices[role])
+			indices[role]++
+			if subnet.Pool != "" {
+				ids = append(ids, field(key, expr(network+"."+output+"["+quote(key)+"]")))
 			}
 		}
 	}
-	if len(ids) == 0 {
-		return
-	}
-	slices.Sort(ids)
 	dataType := "aws_subnet"
 	if provider.Kind == "google" {
 		dataType = "google_compute_subnetwork"
 	}
 	subnet := block("data", dataType, "nat_sources")
-	subnet.Body.Attr("for_each", expr("toset("+stringValueList(slices.Compact(ids)).renderHCL(0)+")"))
+	subnet.Body.Attr("for_each", object(ids...))
 	if provider.Kind == "google" {
 		subnet.Body.Attr("name", expr("basename(each.value)"))
 		subnet.Body.Attr("project", expr("local.provider_project"))
@@ -181,7 +186,21 @@ func natSourceCIDRs(provider clusterconfig.Provider) hclValue {
 	if provider.Kind == "google" {
 		source, attribute = "data.google_compute_subnetwork.nat_sources", "ip_cidr_range"
 	}
-	return expr("join(\",\", distinct(concat(" + stringValueList(cidrs).renderHCL(0) + ", [for subnet in " + source + " : subnet." + attribute + "])))")
+	return expr("join(\",\", compact(distinct(concat(" + stringValueList(cidrs).renderHCL(0) + ", [for subnet in " + source + " : subnet." + attribute + "]))))")
+}
+
+// natEnv supplies the translator with the workload subnet allowlists.
+func natEnv(provider clusterconfig.Provider) hclObject {
+	source, attribute := "data.aws_subnet.nat_sources", "ipv6_cidr_block"
+	if provider.Kind == "google" {
+		source, attribute = "data.google_compute_subnetwork.nat_sources", "internal_ipv6_prefix"
+	}
+	return object(
+		identField("NAT_IPV4_SOURCE_CIDRS", natSourceCIDRs(provider)),
+		identField("NAT64_ENABLED", expr(fmt.Sprintf("tostring(var.ip_mode == %q)", clusterconfig.IPModeIPv6Only))),
+		identField("NAT64_PREFIX", str("64:ff9b::/96")),
+		identField("NAT64_SOURCE_IPV6_CIDRS", expr("join(\",\", compact([for subnet in "+source+" : subnet."+attribute+"]))")),
+	)
 }
 
 // endpointTarget returns the cloud frontend or existing tunnel's DNS target.
@@ -357,9 +376,10 @@ func seedValues(cfg *clusterconfig.ClusterConfig, provider clusterconfig.Provide
 		shards := []hclObjectField{}
 		for _, zone := range sortedKeys(provider.Zones) {
 			address := "module." + safeName("shard", zone) + ".server_ips[0]"
+			host := "(strcontains(" + address + ", \":\") ? format(\"[%s]\", " + address + ") : " + address + ")"
 			shards = append(shards, field(zone, object(
-				identField("registration_addr", expr("format(\"%s:8992\", "+address+")")),
-				identField("operator_addr", expr("format(\"%s:8993\", "+address+")")),
+				identField("registration_addr", expr("format(\"%s:8992\", "+host+")")),
+				identField("operator_addr", expr("format(\"%s:8993\", "+host+")")),
 			)))
 		}
 		values = append(values, field("nstance-operator", object(identField("config", object(identField("shards", object(shards...)))))))

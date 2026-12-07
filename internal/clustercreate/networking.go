@@ -4,14 +4,40 @@
 
 package clustercreate
 
-import "github.com/podplane/podplane/internal/clusterconfig"
+import (
+	"slices"
 
-// configureNetworking applies wizard choices to both infrastructure and Kubernetes.
-func configureNetworking(cfg *clusterconfig.ClusterConfig, nat string) {
+	"github.com/podplane/podplane/internal/clusterconfig"
+)
+
+// IP mode wizard choices.
+const (
+	dualStackChoice = "Dual-stack"
+	ipv4OnlyChoice  = "IPv4-only"
+	ipv6OnlyChoice  = "IPv6-only"
+)
+
+// ipModeForChoice returns the cluster.ip_mode value for an IP mode wizard
+// choice.
+func ipModeForChoice(choice string) string {
+	switch choice {
+	case ipv4OnlyChoice:
+		return clusterconfig.IPModeIPv4Only
+	case ipv6OnlyChoice:
+		return clusterconfig.IPModeIPv6Only
+	default:
+		return clusterconfig.IPModeDualStack
+	}
+}
+
+// configureNetworking applies wizard choices to both infrastructure and
+// Kubernetes. ipMode is a cluster.ip_mode value.
+func configureNetworking(cfg *clusterconfig.ClusterConfig, ipMode, nat string) {
 	provider := &cfg.Cluster.Providers[0]
-	provider.VPC.V6CIDR = "auto"
-	cfg.Cluster.Kubernetes.ClusterCIDR = []string{"100.64.0.0/10", "fd64::/48"}
-	cfg.Cluster.Kubernetes.ServiceCIDR = []string{"198.18.0.0/15", "fdc6::/108"}
+	cfg.Cluster.IPMode = ipMode
+	// Replace the draft's networks with the defaults for the chosen IP mode.
+	cfg.Cluster.Kubernetes.ClusterCIDR = clusterconfig.DefaultPodCIDRs(ipMode)
+	cfg.Cluster.Kubernetes.ServiceCIDR = clusterconfig.DefaultServiceCIDRs(ipMode)
 	cfg.Cluster.NAT = &clusterconfig.NAT{Mode: "provider"}
 	if nat == "Nstance NAT" {
 		arch, instance := "arm64", "t4g.small"
@@ -26,17 +52,14 @@ func configureNetworking(cfg *clusterconfig.ClusterConfig, nat string) {
 			Tenants: map[string]clusterconfig.TenantNAT{"default": {Group: "nat", InstanceTypeLadder: ladder}},
 		}
 	}
-	for zone, subnets := range provider.Zones {
+	if cfg.Cluster.NAT.Mode != "nstance" {
+		return
+	}
+	for _, subnets := range provider.Zones {
 		for i := range subnets {
-			subnets[i].V6CIDR = "auto"
-			if cfg.Cluster.NAT.Mode == "nstance" {
-				for _, service := range subnets[i].Services {
-					if service == "nstance" {
-						subnets[i].Public = true
-					}
-				}
+			if slices.Contains(subnets[i].Services, "nstance") {
+				subnets[i].Public = true
 			}
 		}
-		provider.Zones[zone] = subnets
 	}
 }

@@ -29,6 +29,7 @@ type ClusterConfig struct {
 type Cluster struct {
 	ID         string          `json:"id"`
 	Name       string          `json:"name"`
+	IPMode     string          `json:"ip_mode,omitempty"`
 	OIDC       OIDC            `json:"oidc"`
 	ACME       *ACME           `json:"acme,omitempty"`
 	Domains    []Domain        `json:"domains,omitempty"`
@@ -257,12 +258,12 @@ type Provider struct {
 	Roles         map[string]Role         `json:"roles,omitempty"`
 }
 
-// VPC describes the cluster's VPC. Either ID (existing) or V4CIDR/V6CIDR
-// (create new) is set, not both.
+// VPC describes the cluster's VPC. Either ID (existing) or V4CIDR (create
+// new) is set, not both. cluster.ip_mode decides whether a new VPC also gets
+// provider-assigned IPv6.
 type VPC struct {
 	ID     string `json:"id,omitempty"`
 	V4CIDR string `json:"v4cidr,omitempty"`
-	V6CIDR string `json:"v6cidr,omitempty"`
 }
 
 // Subnet is one entry in cluster.providers[].zones.<zone>[].
@@ -272,7 +273,6 @@ type Subnet struct {
 	Public   bool     `json:"public,omitempty"`
 	ID       string   `json:"id,omitempty"`
 	V4CIDR   string   `json:"v4cidr,omitempty"`
-	V6CIDR   string   `json:"v6cidr,omitempty"`
 }
 
 // ResolvedRole returns the subnet role used by the Nstance network module.

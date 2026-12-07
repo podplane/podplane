@@ -49,6 +49,12 @@
           "type": "string",
           "description": "Human-readable cluster name."
         },
+        "ip_mode": {
+          "type": "string",
+          "enum": ["ipv4-only", "dual-stack", "ipv6-only"],
+          "default": "dual-stack",
+          "description": "IP stack: ipv4-only, dual-stack, or ipv6-only. Decides whether new VPCs and subnets get provider-assigned IPv6, and the default Kubernetes Pod and Service networks. IPv4 infrastructure CIDRs are retained for cloud services and NAT64. Changing it requires destroying and recreating the cluster."
+        },
         "oidc": { "$ref": "#/$defs/oidc" },
         "acme": { "$ref": "#/$defs/acme" },
         "domains": {
@@ -364,8 +370,7 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "description": "Existing VPC ID. When set, Podplane uses the existing VPC." },
-        "v4cidr": { "type": "string", "description": "IPv4 CIDR for a new VPC." },
-        "v6cidr": { "type": "string", "description": "IPv6 CIDR for a new VPC, or auto to request provider-assigned IPv6." }
+        "v4cidr": { "type": "string", "description": "IPv4 CIDR for a new VPC." }
       }
     },
     "subnet": {
@@ -380,8 +385,7 @@
         },
         "public": { "type": "boolean", "description": "Whether the subnet is public." },
         "id": { "type": "string", "description": "Existing subnet ID. When set, Podplane uses the existing subnet." },
-        "v4cidr": { "type": "string", "description": "IPv4 CIDR for a new subnet." },
-        "v6cidr": { "type": "string", "description": "IPv6 CIDR for a new subnet, or auto." }
+        "v4cidr": { "type": "string", "description": "IPv4 CIDR for a new subnet." }
       }
     },
     "loadBalancer": {

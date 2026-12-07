@@ -69,23 +69,22 @@ This example uses an existing user-managed tunnel and Nstance-managed NAT.
           "podplane:managed-by": "podplane"
         },
         "vpc": {
-          "v4cidr": "172.18.0.0/16",
-          "v6cidr": "auto"
+          "v4cidr": "172.18.0.0/16"
         },
         // Public Nstance subnets keep outbound access independent of managed NAT.
         // Nstance management APIs remain private.
         "zones": {
           "us-east-1a": [
-            { "v4cidr": "172.18.10.0/28", "v6cidr": "auto", "services": ["nat"], "public": true },
-            { "v4cidr": "172.18.20.0/28", "v6cidr": "auto", "services": ["nstance"], "public": true },
-            { "v4cidr": "172.18.1.0/26", "v6cidr": "auto", "pool": "control-plane" },
-            { "v4cidr": "172.18.3.0/26", "v6cidr": "auto", "pool": "ingress" }
+            { "v4cidr": "172.18.10.0/28", "services": ["nat"], "public": true },
+            { "v4cidr": "172.18.20.0/28", "services": ["nstance"], "public": true },
+            { "v4cidr": "172.18.1.0/26", "pool": "control-plane" },
+            { "v4cidr": "172.18.3.0/26", "pool": "ingress" }
           ],
           "us-east-1b": [
-            { "v4cidr": "172.18.11.0/28", "v6cidr": "auto", "services": ["nat"], "public": true },
-            { "v4cidr": "172.18.21.0/28", "v6cidr": "auto", "services": ["nstance"], "public": true },
-            { "v4cidr": "172.18.2.0/26", "v6cidr": "auto", "pool": "control-plane" },
-            { "v4cidr": "172.18.4.0/26", "v6cidr": "auto", "pool": "ingress" }
+            { "v4cidr": "172.18.11.0/28", "services": ["nat"], "public": true },
+            { "v4cidr": "172.18.21.0/28", "services": ["nstance"], "public": true },
+            { "v4cidr": "172.18.2.0/26", "pool": "control-plane" },
+            { "v4cidr": "172.18.4.0/26", "pool": "ingress" }
           ]
         },
         // NLB alternative: omit cluster.tunnel, enable this block, add "nlb" to the
@@ -202,6 +201,7 @@ For the operational impact of changing cluster fields after initial deployment, 
 | `cluster.domains[].provider.role_arn` | Advanced Route53 role override. Managed AWS clusters generate and inject a least-privilege ACME role automatically. |
 | `cluster.domains[].provider.project` | Google Cloud project ID for Cloud DNS. |
 | `cluster.domains[].provider.hosted_zone_name` | Google Cloud DNS managed-zone resource name, required for managed Cloud DNS records. |
+| `cluster.ip_mode` | IP stack: `ipv4-only`, `dual-stack` (default), or `ipv6-only`. Decides whether new VPCs and subnets get provider-assigned IPv6, and sets the default Kubernetes Pod and Service CIDRs; explicit CIDRs override these defaults. `ipv6-only` keeps IPv4 infrastructure CIDRs for cloud services and NAT64. An existing VPC (`vpc.id`) must already match the mode: IPv4 only, IPv4 and IPv6, or IPv6 with the IPv4 CIDRs the provider requires. Changing it requires destroying and recreating the cluster. |
 | `cluster.tunnel` | Optional existing user-managed tunnel for both API and ingress, replacing NLBs. Podplane does not create or delete the tunnel. |
 | `cluster.tunnel.kind` | Tunnel provider. The first supported provider is `cloudflare`; its runtime image is resolved from the pinned VM manifest. |
 | `cluster.tunnel.id` | Existing tunnel identifier. For `cloudflare`, the UUID of a locally managed tunnel. |
@@ -219,14 +219,12 @@ For the operational impact of changing cluster fields after initial deployment, 
 | `cluster.providers[].tags` | Key-value map of tags to apply to all cloud resources created by this provider (e.g. `{"podplane:environment": "production"}`) |
 | `cluster.providers[].vpc.id` | ID of an existing VPC to use (alternative to creating a new one with `v4cidr`) |
 | `cluster.providers[].vpc.v4cidr` | IPv4 CIDR block for creating a new VPC (or specify an `id` to use existing) |
-| `cluster.providers[].vpc.v6cidr` | IPv6 CIDR for the VPC - `"auto"` for provider-assigned or an explicit CIDR (optional, for dual-stack) |
 | `cluster.providers[].zones.<zone>[]` | Array of subnet definitions for this zone. Each entry has either `pool` (for node subnets) or `services` (for infrastructure subnets). |
 | `cluster.providers[].zones.<zone>[].pool` | Name of the pool this subnet belongs to (mutually exclusive with `services`) |
 | `cluster.providers[].zones.<zone>[].services` | Infrastructure services this subnet hosts - `nstance`, `nat`, and/or `nlb` (array, mutually exclusive with `pool`) |
 | `cluster.providers[].zones.<zone>[].public` | Whether the subnet is public - has a route to an internet gateway (default: `false`) |
 | `cluster.providers[].zones.<zone>[].id` | ID of an existing subnet to use (alternative to creating a new one with `v4cidr`) |
 | `cluster.providers[].zones.<zone>[].v4cidr` | IPv4 CIDR block for creating a new subnet (or specify an `id` to use existing) |
-| `cluster.providers[].zones.<zone>[].v6cidr` | IPv6 CIDR for the subnet - `"auto"` for provider-assigned or an explicit CIDR (optional, for dual-stack) |
 | `cluster.providers[].load_balancers.<name>.public` | Whether the named load balancer is internet-facing. |
 | `cluster.providers[].load_balancers.<name>.subnets` | Subnet role in which the load balancer is placed, such as `public` or a pool name. |
 | `cluster.providers[].load_balancers.<name>.listeners[]` | Explicit listeners exposed by the load balancer. Domains require `443 -> 443`; a managed Kubernetes API requires `api_port -> 6443` targeting the `control-plane` pool. |
@@ -307,8 +305,9 @@ and tunnel-provider access even when its managed NAT VMs are removed during slee
 public placement avoids that dependency without exposing its management APIs.
 Changing NAT mode (`provider` ↔ `nstance`) in place is not supported. Destroy the
 cluster, then recreate it with the desired mode. Generated OpenTofu/Terraform
-state records the initial NAT and exposure (NLB or tunnel) modes and rejects
-changes, including direct applies and `nat_mode` variable overrides. Delete the
+state records the initial NAT, exposure (NLB or tunnel), and IP stack modes and
+rejects changes, including direct applies and `nat_mode` or `ip_mode` variable
+overrides. Delete the
 cluster before editing these modes; if already edited, the mode guard still allows
 destroy with the edited configuration. Normal updates and manual sleep do not change
 these modes.
@@ -334,8 +333,8 @@ claim.
 
 **Validation rules:**
 - `cluster.id` must be lowercase alphanumeric with hyphens only, no leading/trailing/consecutive hyphens, max 32 characters.
-- `vpc.id` and `vpc.v4cidr`/`vpc.v6cidr` are mutually exclusive - specify an existing VPC ID or CIDRs to create a new VPC, not both.
-- Subnet `id` and `v4cidr`/`v6cidr` are mutually exclusive - specify an existing subnet ID or CIDRs to create a new subnet, not both.
+- `vpc.id` and `vpc.v4cidr` are mutually exclusive - specify an existing VPC ID or a CIDR to create a new VPC, not both.
+- Subnet `id` and `v4cidr` are mutually exclusive - specify an existing subnet ID or a CIDR to create a new subnet, not both.
 - Each subnet must have exactly one of `pool` or `services` - not both.
 - Subnets with `nat` or `nlb` in `services` must be `public: true`.
 - Role `buckets` entries must reference bucket names declared in the same provider's `buckets` array.

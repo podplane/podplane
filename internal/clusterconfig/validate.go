@@ -277,6 +277,11 @@ func Validate(cfg *ClusterConfig) error {
 	if cfg == nil {
 		return fmt.Errorf("config is required")
 	}
+	switch cfg.Cluster.IPMode {
+	case "", IPModeIPv4Only, IPModeDualStack, IPModeIPv6Only:
+	default:
+		return fmt.Errorf("cluster.ip_mode must be %s, %s, or %s", IPModeIPv4Only, IPModeDualStack, IPModeIPv6Only)
+	}
 	if err := ValidateClusterID(cfg.Cluster.ID); err != nil {
 		return fmt.Errorf("cluster.id: %w", err)
 	}
@@ -306,7 +311,7 @@ func Validate(cfg *ClusterConfig) error {
 	if err := ValidateACME(cfg.Cluster.ACME, cfg.Cluster.Domains); err != nil {
 		return fmt.Errorf("cluster.acme: %w", err)
 	}
-	if _, err := ServiceNetworkFromCIDRs(cfg.Cluster.Kubernetes.ServiceCIDR); err != nil {
+	if _, err := ServiceNetworkFromCIDRs(cfg.Cluster.ServiceCIDRs()); err != nil {
 		return fmt.Errorf("cluster.kubernetes.service_cidr: %w", err)
 	}
 	if cfg.Cluster.Components.Registry != nil && cfg.Cluster.Components.Registry.Mirror.Enabled && cfg.Cluster.RegistryMirrorHostname() == "" {
@@ -551,8 +556,8 @@ func validateProvider(cfg *ClusterConfig, index int, provider Provider) error {
 	default:
 		return fmt.Errorf("%s.kind must be aws or google", prefix)
 	}
-	if provider.VPC.ID != "" && (provider.VPC.V4CIDR != "" || provider.VPC.V6CIDR != "") {
-		return fmt.Errorf("%s.vpc.id cannot be combined with vpc CIDRs", prefix)
+	if provider.VPC.ID != "" && provider.VPC.V4CIDR != "" {
+		return fmt.Errorf("%s.vpc.id cannot be combined with vpc.v4cidr", prefix)
 	}
 	if provider.VPC.ID == "" && provider.VPC.V4CIDR == "" {
 		return fmt.Errorf("%s.vpc.id or vpc.v4cidr is required", prefix)
@@ -564,9 +569,6 @@ func validateProvider(cfg *ClusterConfig, index int, provider Provider) error {
 		if err != nil || !vpcPrefix.Addr().Is4() || vpcPrefix != vpcPrefix.Masked() {
 			return fmt.Errorf("%s.vpc.v4cidr must be a canonical IPv4 CIDR", prefix)
 		}
-	}
-	if provider.VPC.V6CIDR != "" && provider.VPC.V6CIDR != "auto" {
-		return fmt.Errorf("%s.vpc.v6cidr only supports \"auto\" for managed AWS generation", prefix)
 	}
 	if len(provider.Zones) == 0 {
 		return fmt.Errorf("%s.zones must contain at least one zone", prefix)
@@ -659,14 +661,11 @@ func validateProvider(cfg *ClusterConfig, index int, provider Provider) error {
 
 // validateSubnet validates one provider subnet.
 func validateSubnet(cfg *ClusterConfig, prefix string, subnet Subnet) error {
-	if subnet.ID != "" && (subnet.V4CIDR != "" || subnet.V6CIDR != "") {
-		return fmt.Errorf("%s.id cannot be combined with subnet CIDRs", prefix)
+	if subnet.ID != "" && subnet.V4CIDR != "" {
+		return fmt.Errorf("%s.id cannot be combined with v4cidr", prefix)
 	}
 	if subnet.ID == "" && subnet.V4CIDR == "" {
 		return fmt.Errorf("%s.id or v4cidr is required", prefix)
-	}
-	if subnet.V6CIDR != "" && subnet.V6CIDR != "auto" {
-		return fmt.Errorf("%s.v6cidr only supports \"auto\" for managed AWS generation", prefix)
 	}
 	hasPool := subnet.Pool != ""
 	hasServices := len(subnet.Services) > 0

@@ -43,7 +43,7 @@ resource "aws_route53_record" "managed_ipv4" {
 }
 
 resource "aws_route53_record" "managed_ipv6" {
-  for_each = var.enable_ipv6 ? local.managed_dns_records : {}
+  for_each = local.ipv6_enabled ? local.managed_dns_records : {}
   zone_id = data.aws_route53_zone.managed[each.value.zone].zone_id
   name = each.key
   type = "AAAA"

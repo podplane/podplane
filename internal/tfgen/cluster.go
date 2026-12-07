@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/podplane/podplane/internal/buildvars"
@@ -70,7 +71,7 @@ func GenerateCluster(configPath string, cfg *clusterconfig.ClusterConfig, opts C
 	if err := ValidateClusterGeneration(cfg); err != nil {
 		return nil, err
 	}
-	network, err := clusterconfig.ServiceNetworkFromCIDRs(cfg.Cluster.Kubernetes.ServiceCIDR)
+	network, err := clusterconfig.ServiceNetworkFromCIDRs(cfg.Cluster.ServiceCIDRs())
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +355,7 @@ func renderCluster(configPath string, cfg *clusterconfig.ClusterConfig, provider
 		{"kube_api_etcd_servers", "etcd endpoints; existing VMs are reconfigured when set.", "string", expr("null")},
 		{"kubernetes_api_hostname", "Kubernetes API hostname; existing VMs are reconfigured.", "string", str(resolvedAPIHostname(cfg))},
 		{"kubernetes_api_port", "External Kubernetes API port used by clients; kube-apiserver listens internally on 6443.", "number", num(resolvedAPIPort(cfg))},
-		{"kubernetes_cluster_cidr", "Pod CIDRs for control-plane services. Existing VMs are reconfigured, but Podplane does not migrate existing Pods, node CIDR allocations, CNI state, routes, or other networking state.", "list(string)", stringValueList(cfg.Cluster.Kubernetes.ClusterCIDR)},
+		{"kubernetes_cluster_cidr", "Pod CIDRs for control-plane services. Existing VMs are reconfigured, but Podplane does not migrate existing Pods, node CIDR allocations, CNI state, routes, or other networking state.", "list(string)", stringValueList(cfg.Cluster.PodCIDRs())},
 		{"kubernetes_node_cidr_mask_size_ipv4", "IPv4 Pod CIDR prefix for new node allocations. Existing Node.spec.podCIDRs and CNI state are not resized or migrated; old allocations consume corresponding blocks in the new allocation grid.", "number", expr("null")},
 		{"kubernetes_node_cidr_mask_size_ipv6", "IPv6 Pod CIDR prefix for new node allocations. Existing Node.spec.podCIDRs and CNI state are not resized or migrated; old allocations consume corresponding blocks in the new allocation grid.", "number", expr("null")},
 		{"kubernetes_service_cidr", "Default Service CIDRs for control-plane services. Existing VMs are reconfigured, but Podplane does not migrate existing Services or other networking state; additional ServiceCIDR resources are separate.", "list(string)", stringValueList(serviceNetwork.CIDRs)},
@@ -419,7 +420,7 @@ func renderCluster(configPath string, cfg *clusterconfig.ClusterConfig, provider
 	addInputVariable(&vmInputsDoc, "pool_sizes", "map(number)", object(poolSizes...), "Desired VM counts by pool; changes are reconciled by Nstance.")
 	addInputVariable(&infraInputsDoc, "vpc_id", "string", str(provider.VPC.ID), "Existing VPC ID; changing it replaces network placement.")
 	addInputVariable(&infraInputsDoc, "vpc_cidr_ipv4", "string", str(provider.VPC.V4CIDR), "Managed VPC IPv4 CIDR; changing it may replace networking.")
-	addInputVariable(&infraInputsDoc, "enable_ipv6", "bool", boolean(provider.VPC.V6CIDR == "auto"), "IPv6 state; changing it updates cloud networking.")
+	addIPModeVariable(&infraInputsDoc, cfg.Cluster.ResolvedIPMode())
 	switch provider.Kind {
 	case "aws":
 		addInputVariable(&infraInputsDoc, "enable_ssm", "bool", boolean(true), "SSM access; changing it updates AWS infrastructure and VM bootstrap.")
@@ -458,21 +459,21 @@ func renderCluster(configPath string, cfg *clusterconfig.ClusterConfig, provider
 	infraInputsDoc.AddBlock(identity)
 
 	// Persist the first applied modes in Terraform state, including when users
-	// apply the generated files directly or override nat_mode on the command line.
-	exposureMode := "nlb"
-	if cfg.Cluster.Tunnel != nil {
-		exposureMode = "tunnel"
-	}
+	// apply the generated files directly or override nat_mode or ip_mode on the
+	// command line. Each key names the variable or config field it protects.
+	tunnel := cfg.Cluster.Tunnel != nil
 	guard := block("resource", "terraform_data", "deployment_modes")
 	guard.Body.Attr("input", object(
-		identField("nat", expr("var.nat_mode")),
-		identField("exposure", str(exposureMode)),
+		identField("nat_mode", expr("var.nat_mode")),
+		identField("tunnel", boolean(tunnel)),
+		identField("ip_mode", expr("var.ip_mode")),
 	))
 	lifecycle := block("lifecycle")
 	lifecycle.Body.Attr("ignore_changes", list(expr("input")))
 	for _, mode := range []struct{ name, requested, message string }{
-		{"nat", "var.nat_mode", "Changing NAT mode (provider <-> nstance) in place is not supported. Destroy the cluster, then recreate it with the desired mode."},
-		{"exposure", quote(exposureMode), "Changing exposure mode (NLB <-> tunnel) in place is not supported. Destroy the cluster, then recreate it with the desired mode."},
+		{"nat_mode", "var.nat_mode", "Changing NAT mode (provider <-> nstance) in place is not supported. Destroy the cluster, then recreate it with the desired mode."},
+		{"tunnel", strconv.FormatBool(tunnel), "Changing exposure mode (NLB <-> tunnel) in place is not supported. Destroy the cluster, then recreate it with the desired mode."},
+		{"ip_mode", "var.ip_mode", "Changing IP stack (ipv4-only, dual-stack, ipv6-only) in place is not supported. Destroy the cluster, then recreate it with the desired IP stack."},
 	} {
 		condition := block("postcondition")
 		condition.Body.Attr("condition", expr("self.input."+mode.name+" == "+mode.requested))
@@ -558,7 +559,8 @@ func renderCluster(configPath string, cfg *clusterconfig.ClusterConfig, provider
 	}
 	network.Body.Attr("vpc_id", expr("var.vpc_id"))
 	network.Body.Attr("vpc_cidr_ipv4", expr("var.vpc_cidr_ipv4"))
-	network.Body.Attr("ipv6_enabled", expr("var.enable_ipv6"))
+	network.Body.Attr("ipv6_enabled", expr("local.ipv6_enabled"))
+	network.Body.Attr("ipv4_enabled", expr("local.ipv4_enabled"))
 	network.Body.Attr("nat_mode", expr("var.nat_mode"))
 	network.Body.Attr("fixed_public_ipv4_count", expr("var.fixed_public_ipv4_count"))
 	if provider.Kind == "google" {
@@ -892,7 +894,7 @@ func mutableEnvValue(network clusterconfig.ServiceNetwork, providerKind string) 
 
 // subnetsValue converts provider zones into the network module subnets object.
 func subnetsValue(provider clusterconfig.Provider) hclObject {
-	// entry associates a subnet with its zone and automatic IPv6 allocation index.
+	// entry associates a subnet with its zone and IPv6 allocation index.
 	type entry struct {
 		zone      string
 		subnet    clusterconfig.Subnet
@@ -908,7 +910,7 @@ func subnetsValue(provider clusterconfig.Provider) hclObject {
 				natRoles[zone] = role
 			}
 			roles[role] = append(roles[role], entry{zone: zone, subnet: subnet, v6CIDRNum: v6CIDRNum})
-			if subnet.V6CIDR == "auto" {
+			if subnet.ID == "" {
 				v6CIDRNum++
 			}
 		}
@@ -933,17 +935,17 @@ func subnetsValue(provider clusterconfig.Provider) hclObject {
 }
 
 // subnetValue converts one subnet config into the network module subnet object.
+// Managed subnets always get an IPv6 subnet number; the network module uses it
+// only when ip_mode enables IPv6.
 func subnetValue(subnet clusterconfig.Subnet, v6CIDRNum int, natRole string) hclInlineObject {
 	fields := []hclObjectField{}
 	if subnet.ID != "" {
 		fields = append(fields, identField("existing", str(subnet.ID)))
 	} else {
-		fields = append(fields, identField("ipv4_cidr", str(subnet.V4CIDR)))
-	}
-	if subnet.V6CIDR == "auto" {
-		fields = append(fields, identField("ipv6_netnum", num(v6CIDRNum)))
-	} else if subnet.V6CIDR != "" {
-		fields = append(fields, identField("ipv6_cidr", str(subnet.V6CIDR)))
+		fields = append(fields,
+			identField("ipv4_cidr", str(subnet.V4CIDR)),
+			identField("ipv6_netnum", num(v6CIDRNum)),
+		)
 	}
 	if subnet.Public {
 		fields = append(fields, identField("public", boolean(true)))
@@ -1028,7 +1030,7 @@ func groupsValue(cfg *clusterconfig.ClusterConfig, provider clusterconfig.Provid
 				identField("template", str(name)),
 				identField("subnet_pool", str(nat.Groups[name].SubnetPool)),
 				identField(instanceType, expr("var.pool_instance_types["+quote(name)+"]")),
-				identField("vars", object(identField("NAT_IPV4_SOURCE_CIDRS", natSourceCIDRs(provider)))),
+				identField("vars", natEnv(provider)),
 			)))
 		}
 	}
@@ -1042,6 +1044,25 @@ func addInputVariable(doc *hclDocument, name, typeExpr string, defaultVal hclVal
 	variable.Body.Attr("type", expr(typeExpr))
 	variable.Body.Attr("default", defaultVal)
 	doc.AddBlock(variable)
+}
+
+// addIPModeVariable adds the ip_mode input and the per-family flags derived
+// from it, so a TF_VAR_ip_mode override changes every dependent setting.
+func addIPModeVariable(doc *hclDocument, ipMode string) {
+	variable := block("variable", "ip_mode")
+	variable.Body.Attr("description", str("IP stack: ipv4-only, dual-stack, or ipv6-only. Changing it requires destroying and recreating the cluster."))
+	variable.Body.Attr("type", expr("string"))
+	variable.Body.Attr("default", str(ipMode))
+	validation := block("validation")
+	validation.Body.Attr("condition", expr(fmt.Sprintf("contains([%q, %q, %q], var.ip_mode)", clusterconfig.IPModeIPv4Only, clusterconfig.IPModeDualStack, clusterconfig.IPModeIPv6Only)))
+	validation.Body.Attr("error_message", str("ip_mode must be ipv4-only, dual-stack, or ipv6-only."))
+	variable.Body.Block(validation)
+	doc.AddBlock(variable)
+
+	locals := block("locals")
+	locals.Body.Attr("ipv4_enabled", expr(fmt.Sprintf("var.ip_mode != %q", clusterconfig.IPModeIPv6Only)))
+	locals.Body.Attr("ipv6_enabled", expr(fmt.Sprintf("var.ip_mode != %q", clusterconfig.IPModeIPv4Only)))
+	doc.AddBlock(locals)
 }
 
 // templatesValue converts cluster pools into Nstance instance templates.
@@ -1079,7 +1100,7 @@ func templatesValue(cfg *clusterconfig.ClusterConfig, tunnelImages map[VMTarget]
 				)),
 				identField("files", inlineObject(field("mutable.env", inlineObject(
 					identField("kind", str("env")),
-					identField("template", object(identField("NAT_IPV4_SOURCE_CIDRS", natSourceCIDRs(cfg.Cluster.Providers[0])))),
+					identField("template", natEnv(cfg.Cluster.Providers[0])),
 				)))),
 				identField("args", imageArgs(cfg.Cluster.Providers[0].Kind, arch, 0)),
 			)))
