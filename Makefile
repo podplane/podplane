@@ -61,10 +61,8 @@ setup: ## Verify required tools and enable git hooks
 	@command -v qemu-img >/dev/null 2>&1 || { echo "qemu-img is required but not installed"; exit 1; }
 	@command -v mkcert >/dev/null 2>&1 || { echo "mkcert is required but not installed"; exit 1; }
 	@echo "All required tools are installed."
-	@cp scripts/git-hooks/pre-commit .git/hooks/pre-commit
-	@chmod +x .git/hooks/pre-commit
-	@cp scripts/git-hooks/commit-msg .git/hooks/commit-msg
-	@chmod +x .git/hooks/commit-msg
+	@ln -sf ../../scripts/git-hooks/pre-commit .git/hooks/pre-commit
+	@ln -sf ../../scripts/git-hooks/commit-msg .git/hooks/commit-msg
 	@echo "Git hooks installed."
 
 ##@ Build & Test
