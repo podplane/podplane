@@ -11,10 +11,10 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v1.12.0'
         - 'actions/setup-go@v7.1.0'
-        - 'anchore/sbom-action@v0.21.0'
+        - 'anchore/sbom-action@v0.24.4'
         - 'crazy-max/ghaction-import-gpg@v6.3.0'
         - 'goreleaser/goreleaser-action@v7.3.0'
-        - 'sigstore/cosign-installer@v4.0.0'
+        - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/website-sync.yml':
         - 'actions/create-github-app-token@v1.12.0'
         - 'actions/github-script@v9.0.0'
@@ -39,9 +39,9 @@ dependencies:
         commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
-    'anchore/sbom-action@v0.21.0':
-        ref: 'v0.21.0'
-        commit: 'sha1-a930d0ac434e3182448fe678398ba5713717112a'
+    'anchore/sbom-action@v0.24.4':
+        ref: 'v0.24.4'
+        commit: 'sha1-dfcb83b97731532d72be422cbc51ee64adb6fd56'
         owner_id: 16208487
         repo_id: 399925381
     'crazy-max/ghaction-import-gpg@v6.3.0':
@@ -59,8 +59,8 @@ dependencies:
         commit: 'sha1-a4f02ab5355a589de60d917a659ce617ed19b3de'
         owner_id: 24697112
         repo_id: 209873006
-    'sigstore/cosign-installer@v4.0.0':
-        ref: 'v4.0.0'
-        commit: 'sha1-faadad0cce49287aee09b3a48701e75088a2c6ad'
+    'sigstore/cosign-installer@v4.1.4':
+        ref: 'v4.1.4'
+        commit: 'sha1-881c63bd87e38389154debd8331404ce7ca8a3ab'
         owner_id: 71096353
         repo_id: 351211695

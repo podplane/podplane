@@ -72,12 +72,12 @@ jobs:
           passphrase: ${{ secrets.TF_PROVIDER_RELEASE_GPG_PASSPHRASE }}
 
       - name: Install Syft
-        uses: anchore/sbom-action/download-syft@v0.21.0
+        uses: anchore/sbom-action/download-syft@v0.24.4
         with:
           syft-version: v1.37.0
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v4.0.0
+        uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v3.0.6
 
