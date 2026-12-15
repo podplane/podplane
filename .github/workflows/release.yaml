@@ -25,7 +25,7 @@ jobs:
       RELEASE_METADATA: bin/release-metadata.json
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           path: source
@@ -57,7 +57,7 @@ jobs:
           repositories: terraform-provider-podplane
 
       - name: Checkout TF provider publication repository
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v7.0.1
         with:
           repository: podplane/terraform-provider-podplane
           token: ${{ steps.tf-provider-token.outputs.token }}
