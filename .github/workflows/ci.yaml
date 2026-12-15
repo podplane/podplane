@@ -36,7 +36,7 @@ jobs:
 
   # Fails if actions.lock is missing an action, or a locked commit can't be
   # verified upstream
-  verify_actions_lock:
+  verify-actions-lock:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
