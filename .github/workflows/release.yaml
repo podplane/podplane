@@ -90,7 +90,7 @@ jobs:
 
       - name: Package TF provider with GoReleaser
         if: steps.tf-provider.outputs.publish == 'true'
-        uses: goreleaser/goreleaser-action@v6.3.0
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.8.2
@@ -135,7 +135,7 @@ jobs:
 
       - name: Publish CLI with GoReleaser
         if: steps.cli.outputs.publish == 'true'
-        uses: goreleaser/goreleaser-action@v6.3.0
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.8.2

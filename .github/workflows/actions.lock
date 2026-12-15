@@ -13,7 +13,7 @@ workflows:
         - 'actions/setup-go@v5.5.0'
         - 'anchore/sbom-action@v0.21.0'
         - 'crazy-max/ghaction-import-gpg@v6.3.0'
-        - 'goreleaser/goreleaser-action@v6.3.0'
+        - 'goreleaser/goreleaser-action@v7.3.0'
         - 'sigstore/cosign-installer@v4.0.0'
     '.github/workflows/website-sync.yml':
         - 'actions/create-github-app-token@v1.12.0'
@@ -54,9 +54,9 @@ dependencies:
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
         owner_id: 9919
         repo_id: 1217640442
-    'goreleaser/goreleaser-action@v6.3.0':
-        ref: 'v6.3.0'
-        commit: 'sha1-9c156ee8a17a598857849441385a2041ef570552'
+    'goreleaser/goreleaser-action@v7.3.0':
+        ref: 'v7.3.0'
+        commit: 'sha1-a4f02ab5355a589de60d917a659ce617ed19b3de'
         owner_id: 24697112
         repo_id: 209873006
     'sigstore/cosign-installer@v4.0.0':
