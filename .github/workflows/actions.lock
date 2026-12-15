@@ -5,12 +5,12 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/ci.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v5.5.0'
+        - 'actions/setup-go@v7.1.0'
         - 'github/gh-actions-lock@verify/v0.5.1'
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v1.12.0'
-        - 'actions/setup-go@v5.5.0'
+        - 'actions/setup-go@v7.1.0'
         - 'anchore/sbom-action@v0.21.0'
         - 'crazy-max/ghaction-import-gpg@v6.3.0'
         - 'goreleaser/goreleaser-action@v6.3.0'
@@ -34,9 +34,9 @@ dependencies:
         commit: 'sha1-f28e40c7f34bde8b3046d885e986cb6290c5673b'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/setup-go@v5.5.0':
-        ref: 'v5.5.0'
-        commit: 'sha1-d35c59abb061a4a6fb18e82ac0862c26744d6ab5'
+    'actions/setup-go@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
     'anchore/sbom-action@v0.21.0':
