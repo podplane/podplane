@@ -1,0 +1,11 @@
+# Podplane <https://podplane.dev>
+# Copyright The Podplane Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pinned non-Go development tools. Go tools are pinned in tools/go.mod.
+
+[tools]
+# Kubernetes CLI, required by make setup
+kubectl = "1.37.4"
+# Local CA and certificates, required by make setup
+mkcert = "1.4.4"
