@@ -12,7 +12,7 @@ workflows:
         - 'actions/create-github-app-token@v1.12.0'
         - 'actions/setup-go@v7.1.0'
         - 'anchore/sbom-action@v0.24.4'
-        - 'crazy-max/ghaction-import-gpg@v6.3.0'
+        - 'crazy-max/ghaction-import-gpg@v7.1.0'
         - 'goreleaser/goreleaser-action@v7.3.0'
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/website-sync.yml':
@@ -44,9 +44,9 @@ dependencies:
         commit: 'sha1-dfcb83b97731532d72be422cbc51ee64adb6fd56'
         owner_id: 16208487
         repo_id: 399925381
-    'crazy-max/ghaction-import-gpg@v6.3.0':
-        ref: 'v6.3.0'
-        commit: 'sha1-e89d40939c28e39f97cf32126055eeae86ba74ec'
+    'crazy-max/ghaction-import-gpg@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-a5df6135843fedd691afbe38f541d68ee155b7fb'
         owner_id: 1951866
         repo_id: 260488959
     'github/gh-actions-lock@verify/v0.5.1':
