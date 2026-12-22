@@ -330,7 +330,7 @@ func cloudSeedStore(t *testing.T, provider string, opts SeedOptions, cloud *snap
 		client := s3.New(s3.Options{Region: "us-east-1", BaseEndpoint: aws.String(server.URL), UsePathStyle: true, HTTPClient: server.Client(), Credentials: credentials.NewStaticCredentialsProvider("test", "test", "")})
 		return &s3SeedStore{client: client, opts: opts}
 	}
-	client, err := storage.NewClient(context.Background(), option.WithEndpoint(server.URL+"/storage/v1/"), option.WithHTTPClient(server.Client()), option.WithoutAuthentication(), storage.WithJSONReads())
+	client, err := storage.NewClient(context.Background(), option.WithEndpoint(server.URL+"/storage/v1/"), option.WithHTTPClient(server.Client()), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,10 +31,13 @@ func (p *Provider) EmptyBucket(ctx context.Context, bucket string) error {
 
 // emptyBucket removes versions and uploads, optionally preserving an owned lock version.
 func (p *Provider) emptyBucket(ctx context.Context, bucket, lockKey, lockVersion string) error {
-	// Always read the first page again after deleting it: deletion can invalidate
-	// continuation cursors on S3-compatible services.
+	// Read the first page again after deleting from it: deletion can invalidate
+	// continuation cursors on S3-compatible services. A page with nothing to
+	// delete, such as one holding only the kept lock, deletes nothing, so its
+	// cursor stays valid and the listing continues from it.
+	input := &s3.ListObjectVersionsInput{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1000)}
 	for {
-		page, err := p.s3.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1000)})
+		page, err := p.s3.ListObjectVersions(ctx, input)
 		if err != nil {
 			return err
 		}
@@ -57,8 +60,13 @@ func (p *Provider) emptyBucket(ctx context.Context, bucket, lockKey, lockVersion
 			objects = append(objects, types.ObjectIdentifier{Key: marker.Key, VersionId: marker.VersionId})
 		}
 		if len(objects) == 0 {
-			break
+			if !aws.ToBool(page.IsTruncated) {
+				break
+			}
+			input.KeyMarker, input.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
+			continue
 		}
+		input.KeyMarker, input.VersionIdMarker = nil, nil
 		result, err := p.s3.DeleteObjects(ctx, &s3.DeleteObjectsInput{Bucket: aws.String(bucket), Delete: &types.Delete{Objects: objects, Quiet: aws.Bool(true)}})
 		if err != nil {
 			return err

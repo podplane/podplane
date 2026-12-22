@@ -6,9 +6,12 @@ package google
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 
 	"github.com/podplane/podplane/internal/clusterdelete"
 )
@@ -21,20 +24,28 @@ type stateLock struct {
 	emptied     bool
 }
 
-// LockState acquires the same generation-conditional lock as the GCS engine backend.
+// LockState acquires the same generation-conditional lock as the GCS engine
+// backend: OpenTofu's remoteClient.Lock in
+// internal/backend/remote-state/gcs/client.go creates prefix/default.tflock if
+// it doesn't exist, without a content type, and records Path as its gs:// URL.
+// A held lock stops teardown.
 func (p *Provider) LockState(ctx context.Context, bucket, key string) (clusterdelete.StateLock, error) {
-	body, err := clusterdelete.StateLockInfo("gs://" + bucket + "/" + key)
+	location := "gs://" + bucket + "/" + key
+	body, err := clusterdelete.StateLockInfo(location)
 	if err != nil {
 		return nil, err
 	}
 	w := p.storage.Bucket(bucket).Object(key).If(storage.Conditions{DoesNotExist: true}).NewWriter(ctx)
-	w.ContentType = "application/json"
 	if _, err := w.Write(body); err != nil {
 		_ = w.Close()
-		return nil, fmt.Errorf("write state lock gs://%s/%s: %w", bucket, key, err)
+		return nil, fmt.Errorf("write state lock %s: %w", location, err)
 	}
 	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("acquire state lock gs://%s/%s (inspect the lock before retrying): %w", bucket, key, err)
+		var apiErr *googleapi.Error
+		if errors.As(err, &apiErr) && apiErr.Code == http.StatusPreconditionFailed {
+			return nil, clusterdelete.StateLockHeldError(location, err)
+		}
+		return nil, fmt.Errorf("acquire state lock %s (inspect the lock before retrying): %w", location, err)
 	}
 	return &stateLock{provider: p, bucket: bucket, key: key, generation: w.Attrs().Generation}, nil
 }

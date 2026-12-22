@@ -92,6 +92,11 @@ func TestNstanceCALifecycle(t *testing.T) {
 				w.WriteHeader(400)
 				return
 			}
+			if r.Header.Get("X-Amz-Server-Side-Encryption") != "AES256" {
+				t.Error("certificate write is not SSE-S3 encrypted")
+				w.WriteHeader(400)
+				return
+			}
 			if failUpload {
 				w.WriteHeader(403)
 				return
@@ -273,7 +278,7 @@ func TestNstanceCAGoogle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = client.Close() }()
-	certs := &gcsCACertificateStore{client: client, bucket: "nstance-test"}
+	certs := newGCSCACertificateStore(client, "nstance-test")
 	keys, _ := registrationStore(t, cloudSecretProviderGCPSecretManager)
 	first, cert, err := provisionNstanceCA(t.Context(), keys, certs, "test")
 	if err != nil {

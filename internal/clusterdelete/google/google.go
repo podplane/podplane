@@ -8,11 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 
 	"cloud.google.com/go/storage"
+	"github.com/podplane/adapters/storage/googlecloudstorage"
 	compute "google.golang.org/api/compute/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
@@ -50,33 +50,8 @@ func (p *Provider) Close() error {
 
 // UpdateObject rewrites a Cloud Storage object, conditional on its generation.
 func (p *Provider) UpdateObject(ctx context.Context, bucket, key string, update func([]byte) ([]byte, bool, error)) error {
-	obj := p.storage.Bucket(bucket).Object(key)
-	r, err := obj.NewReader(ctx)
-	if errors.Is(err, storage.ErrObjectNotExist) || errors.Is(err, storage.ErrBucketNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("get gs://%s/%s: %w", bucket, key, err)
-	}
-	body, err := io.ReadAll(r)
-	_ = r.Close()
-	if err != nil {
-		return fmt.Errorf("read gs://%s/%s: %w", bucket, key, err)
-	}
-	next, changed, err := update(body)
-	if err != nil || !changed {
-		return err
-	}
-	w := obj.If(storage.Conditions{GenerationMatch: r.Attrs.Generation}).NewWriter(ctx)
-	w.ContentType = "application/json"
-	if _, err := w.Write(next); err != nil {
-		_ = w.Close()
-		return fmt.Errorf("put gs://%s/%s: %w", bucket, key, err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("put gs://%s/%s: %w", bucket, key, err)
-	}
-	return nil
+	b := googlecloudstorage.NewFromClient(p.storage, googlecloudstorage.Config{Bucket: bucket})
+	return clusterdelete.UpdateObject(ctx, b, "gs://"+bucket+"/"+key, key, update)
 }
 
 // ManagedInstances lists Compute Engine instances in the project labelled
@@ -156,9 +131,13 @@ func (p *Provider) emptyBucket(ctx context.Context, name, lockKey string, lockGe
 }
 
 // DeleteBucket removes an empty bucket; Terraform owns cluster bucket deletion.
+// A missing bucket needs no deletion. The library reports it as a plain 404,
+// not storage.ErrBucketNotExist, which it returns only from bucket reads and
+// listings.
 func (p *Provider) DeleteBucket(ctx context.Context, name string) error {
 	err := p.storage.Bucket(name).Delete(ctx)
-	if errors.Is(err, storage.ErrBucketNotExist) {
+	var apiErr *googleapi.Error
+	if errors.As(err, &apiErr) && apiErr.Code == http.StatusNotFound {
 		return nil
 	}
 	return err

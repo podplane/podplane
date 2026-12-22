@@ -5,18 +5,15 @@
 package aws
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
+	"github.com/podplane/adapters/storage/awss3"
 
 	"github.com/podplane/podplane/internal/clusterconfig"
 	"github.com/podplane/podplane/internal/clusterdelete"
@@ -44,34 +41,8 @@ func New(ctx context.Context, provider clusterconfig.Provider) (*Provider, error
 
 // UpdateObject rewrites an S3 object, conditional on its ETag.
 func (p *Provider) UpdateObject(ctx context.Context, bucket, key string, update func([]byte) ([]byte, bool, error)) error {
-	got, err := p.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: awssdk.String(bucket), Key: awssdk.String(key)})
-	var apiError smithy.APIError
-	if errors.As(err, &apiError) && (apiError.ErrorCode() == "NoSuchKey" || apiError.ErrorCode() == "NoSuchBucket") {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("get s3://%s/%s: %w", bucket, key, err)
-	}
-	defer func() { _ = got.Body.Close() }()
-	body, err := io.ReadAll(got.Body)
-	if err != nil {
-		return fmt.Errorf("read s3://%s/%s: %w", bucket, key, err)
-	}
-	next, changed, err := update(body)
-	if err != nil || !changed {
-		return err
-	}
-	input := &s3.PutObjectInput{
-		Bucket:      awssdk.String(bucket),
-		Key:         awssdk.String(key),
-		Body:        bytes.NewReader(next),
-		ContentType: awssdk.String("application/json"),
-		IfMatch:     got.ETag,
-	}
-	if _, err := p.s3.PutObject(ctx, input); err != nil {
-		return fmt.Errorf("put s3://%s/%s: %w", bucket, key, err)
-	}
-	return nil
+	b := awss3.NewFromClient(p.s3, awss3.Config{Bucket: bucket})
+	return clusterdelete.UpdateObject(ctx, b, "s3://"+bucket+"/"+key, key, update)
 }
 
 // ManagedInstances lists EC2 instances tagged nstance:cluster-id=clusterID

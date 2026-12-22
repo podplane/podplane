@@ -7,10 +7,14 @@ package aws
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/podplane/podplane/internal/clusterdelete"
 )
@@ -22,19 +26,27 @@ type stateLock struct {
 	emptied                    bool
 }
 
-// LockState acquires the same conditional lock object as the S3 engine backend.
-// A conflicting lock or unsupported conditional write stops teardown.
+// LockState acquires the same conditional lock object as the S3 engine backend
+// with use_lockfile and encrypt set: OpenTofu's RemoteClient.s3Lock in
+// internal/backend/remote-state/s3/client.go writes the state key plus .tflock
+// with If-None-Match: *, and records Path as bucket/state key. A held lock
+// stops teardown.
 func (p *Provider) LockState(ctx context.Context, bucket, key string) (clusterdelete.StateLock, error) {
-	body, err := clusterdelete.StateLockInfo(bucket + "/" + key)
+	location := "s3://" + bucket + "/" + key
+	body, err := clusterdelete.StateLockInfo(bucket + "/" + strings.TrimSuffix(key, ".tflock"))
 	if err != nil {
 		return nil, err
 	}
 	result, err := p.s3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key), Body: bytes.NewReader(body),
 		ContentType: aws.String("application/json"), IfNoneMatch: aws.String("*"),
+		ServerSideEncryption: types.ServerSideEncryptionAes256,
 	}, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
-	if err != nil {
-		return nil, fmt.Errorf("acquire state lock s3://%s/%s (inspect the lock before retrying): %w", bucket, key, err)
+	switch {
+	case errorCode(err) == "PreconditionFailed":
+		return nil, clusterdelete.StateLockHeldError(location, err)
+	case err != nil:
+		return nil, fmt.Errorf("acquire state lock %s (inspect the lock before retrying): %w", location, err)
 	}
 	version := aws.ToString(result.VersionId)
 	if version == "" {
@@ -44,6 +56,15 @@ func (p *Provider) LockState(ctx context.Context, bucket, key string) (clusterde
 		return nil, fmt.Errorf("S3 returned no state lock ETag; lock retained at s3://%s/%s", bucket, key)
 	}
 	return &stateLock{provider: p, bucket: bucket, key: key, etag: *result.ETag, version: version}, nil
+}
+
+// errorCode returns the S3 error code of err, or "" if it has none.
+func errorCode(err error) string {
+	var apiError smithy.APIError
+	if errors.As(err, &apiError) {
+		return apiError.ErrorCode()
+	}
+	return ""
 }
 
 // EmptyBucket removes all versions and uploads except the live owned lock.

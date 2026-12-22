@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"os"
 	"time"
 )
@@ -20,14 +21,24 @@ type StateLock interface {
 	Unlock(ctx context.Context) error
 }
 
-// StateLockInfo encodes the lock record understood by OpenTofu and Terraform.
+// StateLockHeldError explains that the lock at location already exists, so
+// another run holds it.
+func StateLockHeldError(location string, err error) error {
+	return fmt.Errorf("state lock %s is held by another OpenTofu/Terraform or Podplane run; wait for it to finish and retry, or if none is running, remove the stale lock with `tofu force-unlock`: %w", location, err)
+}
+
+// StateLockInfo encodes the lock record OpenTofu and Terraform read, matching
+// OpenTofu's statemgr.LockInfo (internal/states/statemgr/locker.go): the same
+// JSON field names, with Path set as each backend's Lock sets it. ID is any
+// unique string; OpenTofu's are UUIDs.
 func StateLockInfo(path string) ([]byte, error) {
 	host, _ := os.Hostname()
 	return json.Marshal(struct {
-		ID, Operation, Info, Who, Version, Path string
-		Created                                 time.Time
+		ID, Operation, Info, Who, Version string
+		Created                           time.Time
+		Path                              string
 	}{
 		ID: rand.Text(), Operation: "OperationTypeApply", Info: "Podplane cluster delete",
-		Who: os.Getenv("USER") + "@" + host, Path: path, Created: time.Now().UTC(),
+		Who: os.Getenv("USER") + "@" + host, Created: time.Now().UTC(), Path: path,
 	})
 }
