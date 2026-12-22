@@ -10,11 +10,11 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.50.0
 	github.com/aws/aws-sdk-go-v2/config v1.34.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.0
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
-	github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.355.0
+	github.com/aws/aws-sdk-go-v2/service/route53 v1.75.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
-	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3
-	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3
+	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.0
+	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0
 	github.com/aws/smithy-go v1.31.0
 	github.com/charmbracelet/bubbles v1.0.1
@@ -22,7 +22,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/charmbracelet/x/cellbuf v0.0.15
-	github.com/diskfs/go-diskfs v1.9.5
+	github.com/diskfs/go-diskfs v1.9.6
 	github.com/ebitengine/purego v0.11.3
 	github.com/fatih/color v1.19.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1
@@ -32,7 +32,7 @@ require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/google/uuid v1.6.0
 	github.com/googleapis/gax-go/v2 v2.27.1
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0
 	github.com/johannesboyne/gofakes3 v1.4.0
@@ -52,7 +52,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833
-	github.com/zclconf/go-cty v1.19.0
+	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
