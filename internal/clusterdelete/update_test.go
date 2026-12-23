@@ -21,7 +21,7 @@ func TestUpdateObject(t *testing.T) {
 	ctx := t.Context()
 	const key = "shard/zone-a/config.jsonc"
 	b := &memory.Bucket{}
-	if _, err := storage.PutBytes(ctx, b, key, []byte(`{"groups":1}`), storage.PutOptions{}); err != nil {
+	if _, err := storage.PutBytes(ctx, b, key, []byte(`{"groups":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	set := func(next string) func([]byte) ([]byte, bool, error) {
@@ -57,7 +57,7 @@ func TestUpdateObject(t *testing.T) {
 	}
 
 	race := func(body []byte) ([]byte, bool, error) {
-		if _, err := storage.PutBytes(ctx, b, key, []byte(`{"groups":5}`), storage.PutOptions{}); err != nil {
+		if _, err := storage.PutBytes(ctx, b, key, []byte(`{"groups":5}`)); err != nil {
 			t.Fatal(err)
 		}
 		return []byte(`{"groups":0}`), true, nil
@@ -74,6 +74,6 @@ func TestUpdateObject(t *testing.T) {
 type missingBucket struct{ storage.Bucket }
 
 // Get reports that the bucket doesn't exist.
-func (missingBucket) Get(context.Context, string, storage.GetOptions) (io.ReadCloser, storage.ObjectInfo, error) {
+func (missingBucket) Get(context.Context, string, ...storage.GetOption) (io.ReadCloser, storage.ObjectInfo, error) {
 	return nil, storage.ObjectInfo{}, storage.ErrBucketNotFound
 }

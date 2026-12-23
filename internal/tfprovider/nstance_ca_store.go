@@ -72,7 +72,7 @@ type bucketCACertificateStore struct {
 
 // Read returns the stored certificate, or errSnapshotAbsent if there is none.
 func (s *bucketCACertificateStore) Read(ctx context.Context) ([]byte, error) {
-	r, _, err := s.bucket.Get(ctx, caCertificateKey, storage.GetOptions{})
+	r, _, err := s.bucket.Get(ctx, caCertificateKey)
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, errSnapshotAbsent
 	}
@@ -85,7 +85,7 @@ func (s *bucketCACertificateStore) Read(ctx context.Context) ([]byte, error) {
 
 // Create publishes cert only if no certificate exists yet.
 func (s *bucketCACertificateStore) Create(ctx context.Context, cert []byte) error {
-	if _, err := storage.PutBytes(ctx, s.bucket, caCertificateKey, cert, storage.PutOptions{IfNotExist: true}); err != nil {
+	if _, err := storage.PutBytes(ctx, s.bucket, caCertificateKey, cert, storage.IfNotExist()); err != nil {
 		return errors.New("create-only CA certificate publication failed in " + s.backend)
 	}
 	return nil

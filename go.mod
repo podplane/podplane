@@ -42,9 +42,9 @@ require (
 	github.com/netsy-dev/netsy v1.2.1
 	github.com/nstance-dev/nstance/v2 v2.3.2
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
-	github.com/podplane/adapters v0.1.2
-	github.com/podplane/adapters/storage/awss3 v0.1.2
-	github.com/podplane/adapters/storage/googlecloudstorage v0.1.2
+	github.com/podplane/adapters v0.2.0
+	github.com/podplane/adapters/storage/awss3 v0.2.0
+	github.com/podplane/adapters/storage/googlecloudstorage v0.2.0
 	github.com/podplane/ocimage v1.0.9
 	github.com/puidv7/puidv7-go v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11

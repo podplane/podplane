@@ -47,11 +47,11 @@ func (s *gcsSeedStore) Metadata(ctx context.Context) (seedSnapshotMetadata, erro
 // RequireEmpty rejects a seed prefix that already contains objects.
 func (s *gcsSeedStore) RequireEmpty(ctx context.Context) error {
 	bucket, prefix := s.opts.Bucket, s.opts.objectPrefix()
-	opts := storage.ListOptions{Limit: 1}
+	var listPrefix string
 	if prefix != "" {
-		opts.Prefix = prefix + "/"
+		listPrefix = prefix + "/"
 	}
-	page, err := s.bucket(bucket).List(ctx, opts)
+	page, err := s.bucket(bucket).List(ctx, listPrefix, storage.Limit(1))
 	if err != nil {
 		return fmt.Errorf("check GCS prefix gs://%s/%s is empty: %w", bucket, prefix, err)
 	}
@@ -64,7 +64,7 @@ func (s *gcsSeedStore) RequireEmpty(ctx context.Context) error {
 // PublicCA downloads Nstance's public CA certificate with a bounded read.
 func (s *gcsSeedStore) PublicCA(ctx context.Context, b *nstanceBootstrapModel) ([]byte, error) {
 	key := path.Join(strings.Trim(b.CAPrefix.ValueString(), "/"), "ca.crt")
-	r, _, err := s.bucket(b.CABucket.ValueString()).Get(ctx, key, storage.GetOptions{})
+	r, _, err := s.bucket(b.CABucket.ValueString()).Get(ctx, key)
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, errSnapshotAbsent
 	}
@@ -77,10 +77,10 @@ func (s *gcsSeedStore) PublicCA(ctx context.Context, b *nstanceBootstrapModel) (
 
 // Upload creates the snapshot and completion marker without overwriting an object.
 func (s *gcsSeedStore) Upload(ctx context.Context, snapshot []byte, completion string) error {
-	_, err := storage.PutBytes(ctx, s.bucket(s.opts.Bucket), s.opts.objectKey(), snapshot, storage.PutOptions{
-		Metadata:   map[string]string{seedCompletionMetadata: completion},
-		IfNotExist: true,
-	})
+	_, err := storage.PutBytes(ctx, s.bucket(s.opts.Bucket), s.opts.objectKey(), snapshot,
+		storage.Metadata(map[string]string{seedCompletionMetadata: completion}),
+		storage.IfNotExist(),
+	)
 	if err != nil {
 		return errors.New("GCS create-only seed upload failed")
 	}

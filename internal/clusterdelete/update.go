@@ -28,7 +28,7 @@ func UpdateObject(ctx context.Context, b storage.Bucket, location, key string, u
 	if err != nil || !changed {
 		return err
 	}
-	_, err = storage.PutBytes(ctx, b, key, next, storage.PutOptions{ContentType: "application/json", IfMatch: info.Version})
+	_, err = storage.PutBytes(ctx, b, key, next, storage.ContentType("application/json"), storage.IfMatch(info.Version))
 	switch {
 	case errors.Is(err, storage.ErrPreconditionFailed):
 		return fmt.Errorf("put %s: it changed while Podplane was updating it, so nothing was written; check nothing else is changing the cluster, then retry: %w", location, err)
