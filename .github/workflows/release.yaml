@@ -49,7 +49,7 @@ jobs:
 
       - name: Generate TF provider publication token
         id: tf-provider-token
-        uses: actions/create-github-app-token@v1.12.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ vars.TF_PROVIDER_RELEASE_APP_ID }}
           private-key: ${{ secrets.TF_PROVIDER_RELEASE_APP_PRIVATE_KEY }}
@@ -66,7 +66,7 @@ jobs:
 
       - name: Import TF provider signing key
         id: tf-provider-gpg
-        uses: crazy-max/ghaction-import-gpg@v6.3.0
+        uses: crazy-max/ghaction-import-gpg@v7.1.0
         with:
           gpg_private_key: ${{ secrets.TF_PROVIDER_RELEASE_GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.TF_PROVIDER_RELEASE_GPG_PASSPHRASE }}
@@ -126,7 +126,7 @@ jobs:
       - name: Generate Homebrew tap token
         if: steps.cli.outputs.publish == 'true'
         id: homebrew-token
-        uses: actions/create-github-app-token@v1.12.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: 3948556
           private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
