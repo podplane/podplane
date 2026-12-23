@@ -92,8 +92,8 @@ github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 h1:zJDr+godzS+nvDpFi
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3/go.mod h1:w55U116XSkpBrwQuwI+jyQMHOmRsubnL9M4QAoW7MJA=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.0 h1:q5GJt9g3e94kEtHhtqfABAfthOv1V+weSXTCUsj0+8U=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.0/go.mod h1:aRdANc4dgjI11+4CWRBcIo+plgHw/zxdGJz5Uemd450=
-github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3 h1:UYw99lmbA+7lgD8vYobuNDIHmr9RK1bMl6MquoS2VYY=
-github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3/go.mod h1:ASW5cEW13M7ndEsud2M/TTygwSBi3oJNh7MJT39Pyd4=
+github.com/aws/aws-sdk-go-v2/service/ssm v1.86.0 h1:knXMnbQ6ayrsXlxdqhCuaOLIAc371owWu9Y2vTP045c=
+github.com/aws/aws-sdk-go-v2/service/ssm v1.86.0/go.mod h1:ZWeTTzxp8o5xOTDvZAglpTLOrcPxi/2vw6YcU/BnDvo=
 github.com/aws/aws-sdk-go-v2/service/sso v1.41.0 h1:cAlsgaEuCDICSBkqGTaCqpdNEqFGCpoXGh9fN40lvlw=
 github.com/aws/aws-sdk-go-v2/service/sso v1.41.0/go.mod h1:bPgufI1aWlp+dqVvnqw0uy6za8D4biUkj6XVi6K8ldw=
 github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.0 h1:jztqWL8WZ+y3w8Fzu8FDuNZoh4815M7ixJJeuemWARk=
@@ -376,6 +376,10 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/podplane/adapters v0.2.0 h1:mlX5itqm3ityPy5pfUJfqdDpmN24qWJ7dCm55CDfPCM=
 github.com/podplane/adapters v0.2.0/go.mod h1:pci5Jfq2JiIu/tKY3tg6FqkPzwFo/MUWJgRpQcrD54U=
+github.com/podplane/adapters/secrets/awsparameterstore v0.2.0 h1:CZBTfGoRcYn5KnRpcoY34yeTBMD3kIQsXyMHtVjPOmg=
+github.com/podplane/adapters/secrets/awsparameterstore v0.2.0/go.mod h1:lbDeifH/KuqhIPpjS13Ed7ZitriQWHN35pt8ruZlcMc=
+github.com/podplane/adapters/secrets/googlesecretmanager v0.2.0 h1:LXtfiTQcx2RWQ8b6Ew8+rnXrTk2dp0gsmnbuOhC3QG0=
+github.com/podplane/adapters/secrets/googlesecretmanager v0.2.0/go.mod h1:R+QQDst37IuIfIyKfdIONi31NTZko5Hj4HnVirUiEf4=
 github.com/podplane/adapters/storage/awss3 v0.2.0 h1:scIRXIVY3RBOeH2YySID9CIkMtUSysO57zTaSLjg0XE=
 github.com/podplane/adapters/storage/awss3 v0.2.0/go.mod h1:bY4y5xWpkBa8/Nhh8IN0Znpm9LFw/0qoaUEZJJZ8x4I=
 github.com/podplane/adapters/storage/googlecloudstorage v0.2.0 h1:hipBGilWxVoU005fGQA5uU4do+oxwNkUelgH4hQ8fT0=

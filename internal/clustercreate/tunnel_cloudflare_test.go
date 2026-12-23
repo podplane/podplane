@@ -23,18 +23,21 @@ const testTunnelJSON = `{
 
 // memoryTunnelStore simulates secret storage, permission failures and concurrent creation.
 type memoryTunnelStore struct {
-	value                         []byte
-	exists                        bool
-	existsErr, readErr, createErr error
-	raceValue                     []byte
+	value              []byte
+	exists             bool
+	readErr, createErr error
+	raceValue          []byte
 }
-
-// Exists returns the simulated metadata result without reading credentials.
-func (s *memoryTunnelStore) Exists(context.Context) (bool, error) { return s.exists, s.existsErr }
 
 // Read returns a copy so clearing the result does not erase the stored secret.
 func (s *memoryTunnelStore) Read(context.Context) ([]byte, error) {
-	return append([]byte(nil), s.value...), s.readErr
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	if !s.exists {
+		return nil, errTunnelSecretMissing
+	}
+	return append([]byte(nil), s.value...), nil
 }
 
 // Name returns the test secret's path.
@@ -78,7 +81,6 @@ func TestCloudflareSecretLookup(t *testing.T) {
 		done  bool
 	}{
 		{"missing", memoryTunnelStore{}, "review", false},
-		{"metadata denied", memoryTunnelStore{existsErr: errors.New("denied")}, "manual", false},
 		{"read denied", memoryTunnelStore{exists: true, readErr: errors.New("denied")}, "manual", false},
 		{"malformed", memoryTunnelStore{exists: true, value: []byte(`{"TunnelSecret":"sensitive"}`)}, "invalid", false},
 		{"existing", memoryTunnelStore{exists: true, value: []byte(testTunnelJSON)}, "lookup", true},

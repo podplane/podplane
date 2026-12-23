@@ -72,20 +72,15 @@ type cloudflareLookup struct {
 	missing, invalid bool
 }
 
-// lookupCloudflareTunnel reads metadata before credentials and returns safe UI diagnostics.
+// lookupCloudflareTunnel reads the credentials and returns safe UI diagnostics.
 func lookupCloudflareTunnel(ctx context.Context, store tunnelStore) cloudflareLookup {
 	result := cloudflareLookup{name: store.Name()}
-	exists, err := store.Exists(ctx)
-	if err != nil {
-		result.notice = "Could not check the credentials secret with your current credentials. Enter the tunnel UUID manually; the secret must exist before deployment."
-		return result
-	}
-	if !exists {
+	raw, err := store.Read(ctx)
+	defer clear(raw)
+	if errors.Is(err, errTunnelSecretMissing) {
 		result.missing = true
 		return result
 	}
-	raw, err := store.Read(ctx)
-	defer clear(raw)
 	if err != nil {
 		result.notice = "Could not read the tunnel ID from the credentials secret with your current credentials. Enter the tunnel UUID manually to continue."
 		return result

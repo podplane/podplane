@@ -14,7 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3
-	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3
+	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0
 	github.com/aws/smithy-go v1.31.0
 	github.com/charmbracelet/bubbles v1.0.1
@@ -43,6 +43,8 @@ require (
 	github.com/nstance-dev/nstance/v2 v2.3.2
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/podplane/adapters v0.2.0
+	github.com/podplane/adapters/secrets/awsparameterstore v0.2.0
+	github.com/podplane/adapters/secrets/googlesecretmanager v0.2.0
 	github.com/podplane/adapters/storage/awss3 v0.2.0
 	github.com/podplane/adapters/storage/googlecloudstorage v0.2.0
 	github.com/podplane/ocimage v1.0.9
