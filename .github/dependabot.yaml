@@ -5,26 +5,22 @@
 # Dependabot regenerates actions.lock entries in the same pull request as
 # each action update
 version: 2
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
     # Wait before proposing a new release, in case it turns out to be
     # compromised
     cooldown:
       default-days: 7
-    # One pull request a week per ecosystem for minor and patch updates, so
-    # merging one doesn't make the rest conflict. Majors each get their own.
-    groups:
-      github-actions:
-        update-types: [minor, patch]
   - package-ecosystem: gomod
     directories: [/, /tools]
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
     cooldown:
       default-days: 7
-    groups:
-      gomod:
-        update-types: [minor, patch]
