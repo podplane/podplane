@@ -147,14 +147,54 @@ cp "$publication/release-metadata.json" "$out/release-metadata.json"
 )
 check_assets "$out"
 
+headline="Publish provider $version from $tag (${commit:0:8})"
+bot='podplane-tf-provider-release[bot]'
 if [[ -z $has_tag ]]; then
   rm -rf "$checkout/docs"
   cp -R "$publication/." "$checkout/"
   git -C "$checkout" add -- docs terraform-registry-manifest.json release-metadata.json
-  git -C "$checkout" -c user.name=podplane-release-bot -c user.email=release-bot@podplane.dev \
-    commit -s -m "Publish provider $version from $tag ($commit)"
-  git -C "$checkout" tag "$provider_tag"
-  git -C "$checkout" push --atomic origin "HEAD:refs/heads/$branch" "refs/tags/$provider_tag"
+  parent=$(git -C "$checkout" rev-parse HEAD)
+  tree=$(git -C "$checkout" write-tree)
+  if [[ $tree == "$(git -C "$checkout" rev-parse 'HEAD^{tree}')" ]]; then
+    # A previous attempt may have committed the files but missed the tag.
+    published=$parent
+  else
+    previous=$(git -C "$checkout" log -1 --fixed-strings --grep="$headline" --format=%H)
+    [[ -z $previous ]] || fail "Release commit $previous is missing its tag and publication files have changed; inspect before retrying"
+    # Let GitHub author and sign as the installation. The bot address is
+    # only for the DCO trailer, never an author or committer override.
+    bot_id=$(gh api "users/$bot" --jq .id)
+    git -C "$checkout" diff --cached --no-renames --diff-filter=D --name-only -z -- docs > "$tmp/deleted"
+    jq -n --arg repo "$repo" --arg branch "$branch" --arg parent "$parent" \
+      --arg headline "$headline" --arg trailer "Signed-off-by: $bot <$bot_id+$bot@users.noreply.github.com>" \
+      --rawfile docs "$publication/docs/index.md" --rawfile metadata "$publication/release-metadata.json" \
+      --rawfile manifest "$publication/terraform-registry-manifest.json" --rawfile deleted "$tmp/deleted" '{
+        query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+        variables: {input: {
+          branch: {repositoryNameWithOwner: $repo, branchName: $branch}, expectedHeadOid: $parent,
+          message: {headline: $headline, body: $trailer},
+          fileChanges: {
+            additions: [
+              {path: "docs/index.md", contents: ($docs | @base64)},
+              {path: "release-metadata.json", contents: ($metadata | @base64)},
+              {path: "terraform-registry-manifest.json", contents: ($manifest | @base64)}
+            ],
+            deletions: ($deleted | split("\u0000") | map(select(length > 0) | {path: .}))
+          }
+        }}
+      }' > "$tmp/commit.json"
+    published=$(gh api graphql --input "$tmp/commit.json" | jq -er '.data.createCommitOnBranch.commit.oid')
+  fi
+else
+  published=$(git -C "$checkout" rev-parse "refs/tags/$provider_tag^{commit}")
+  tree=$(git -C "$checkout" rev-parse "$published^{tree}")
+fi
+gh api "repos/$repo/commits/$published" | jq -e --arg bot "$bot" --arg tree "$tree" --arg headline "$headline" '
+  .author.login == $bot and .commit.verification.verified == true and
+  .commit.tree.sha == $tree and (.commit.message | split("\n")[0]) == $headline
+' >/dev/null || fail 'Expected a verified provider App commit for this release'
+if [[ -z $has_tag ]]; then
+  gh api --silent -X POST "repos/$repo/git/refs" -f ref="refs/tags/$provider_tag" -f sha="$published"
 fi
 prerelease=()
 if [[ $version == *-* ]]; then prerelease=(--prerelease); fi

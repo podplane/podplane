@@ -179,7 +179,9 @@ Offsets avoid existing immutable provider tags. Prerelease suffixes are preserve
 
 Releases include Linux/macOS amd64/arm64 and Windows amd64 ZIPs, licenses, SPDX SBOMs, GPG-signed SHA-256 checksums, Cosign-signed SHA-512 checksums, and `release-metadata.json` identifying the source commit, tag, and mapped version. Signed checksums cover release metadata and the registry manifest.
 
-`scripts/tf-provider-release.sh` has read-only `metadata` and `check` modes; **`publish` writes to Git and GitHub**, so never use it for local validation. It updates docs, manifest, and release metadata, atomically pushes the publication commit and tag, and publishes a draft only after all assets upload. Reruns verify and reuse an existing public provider release before continuing with the CLI; they never overwrite it. Collisions, corrupt releases, and existing drafts stop for manual recovery. After partial failures, check the CLI release and Homebrew tap too. Never move published tags or replace assets to force a retry.
+`scripts/tf-provider-release.sh` has read-only `metadata` and `check` modes; **`publish` writes to Git and GitHub**, so never use it for local validation. GitHub signs the App's commit of the docs, manifest, and release metadata. The script verifies the commit before creating the lightweight provider tag. If tagging fails, rerun the workflow while the matching commit is still at the branch tip to create the missing tag without another commit.
+
+The workflow publishes a draft only after all assets upload. Reruns verify and reuse an existing public provider release before continuing with the CLI; they never overwrite it. Collisions, corrupt releases, and existing drafts stop for manual recovery. After partial failures, check the CLI release and Homebrew tap too. Never move published tags or replace assets to force a retry.
 
 ## Local Development
 
